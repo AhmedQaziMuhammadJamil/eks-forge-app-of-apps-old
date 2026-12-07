@@ -29,6 +29,8 @@ The k6 pod runs on the [`elastic` NodePool](/docs/compute/how-pods-are-scheduled
 
 The trade-off is what the load skips. A user's request goes through the gateway and its load balancer before it reaches the app, and k6's doesn't. A run tells you how the app and its autoscaling behave, not how the whole path does.
 
+It also means an SLO measured at the load balancer, like podinfo's, never sees the load (see [Measure at the Load Balancer](/docs/monitoring/paging/add-an-slo-and-page-alert/#measure-at-the-load-balancer)). To test such an SLO, k6 has to run outside the cluster, from your machine against the app's public URL (see [Load Test Through the Load Balancer](/docs/applications/load-testing/load-test-an-application/#load-test-through-the-load-balancer)).
+
 ## Why a Suspended CronJob
 A load test should run when you ask for it, not when it's deployed. A plain [`Job`](https://kubernetes.io/docs/concepts/workloads/controllers/job/) in git does the opposite: it runs once, as soon as ArgoCD syncs it, in every environment the app of apps repository deploys to. And running it again means deleting it first, so ArgoCD recreates it.
 
