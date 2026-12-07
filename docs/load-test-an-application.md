@@ -65,6 +65,8 @@ data:
     }
 ```
 
+You run this ramp in [Find One Pod's Capacity](#find-one-pods-capacity). The next section swaps it for a steady load first, so keep a copy.
+
 For another load shape, see k6's [Executors](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/).
 
 ### Add the CronJob
@@ -260,11 +262,13 @@ Push, sync, then create a new `Job` and follow its output, as above. If k6 repor
 
 Once you have the capacity, put the app back as it was: restore the `Deployment`'s `replicas`, revert the HPA change, or remove the annotation with `kubectl annotate scaledobject <name> -n <namespace> autoscaling.keda.sh/paused-replicas-`.
 
+## Decide Whether to Autoscale
+
+If the expected peak stays under about 70% of the capacity times the pods the app runs in `prod`, it needs no autoscaler: open a pull request with the new requests and the load test, as in [Open a Pull Request](/docs/applications/add-edit-or-remove-an-app/#open-a-pull-request), and ship it with [Release an App Change](/docs/applications/release-an-app-change/). Otherwise, scale the app on its capacity by following [Autoscale an Application](/docs/applications/load-testing/autoscale-an-application/), which reuses this load test to check the scale out.
+
 ## Clean Up
 
 Delete each `Job` once you've read its output:
 ```bash
 kubectl delete job <job> -n <namespace>
 ```
-
-Then, if the expected peak stays under about 70% of the capacity times the pods the app runs in `prod`, it needs no autoscaler: open a pull request with the new requests and the load test, as in [Open a Pull Request](/docs/applications/add-edit-or-remove-an-app/#open-a-pull-request), and ship it with [Release an App Change](/docs/applications/release-an-app-change/). Otherwise, scale the app on its capacity by following [Autoscale an Application](/docs/applications/load-testing/autoscale-an-application/), which reuses this load test to check the scale out.

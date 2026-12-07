@@ -91,12 +91,12 @@ In it:
 
 To understand why the fallback never scales the app down, see [When Something Fails](/docs/compute/how-autoscaling-works/#when-something-fails).
 
-For another trigger, see KEDA's [Scalers](https://keda.sh/docs/latest/scalers/). A trigger on a source other than Prometheus needs a matching egress rule in [`charts/scaling/keda/templates/network-policy-operator.yaml`](../charts/scaling/keda/templates/network-policy-operator.yaml), and an AWS source also needs IAM permissions for the KEDA operator. For the other limits KEDA sets, see [Why KEDA](/docs/compute/how-autoscaling-works/#why-keda).
+For another trigger, see KEDA's [Scalers](https://keda.sh/docs/latest/scalers/). A trigger on a source other than Prometheus needs a matching egress rule in [`charts/scaling/keda/templates/network-policy-operator.yaml`](../charts/scaling/keda/templates/network-policy-operator.yaml). A trigger on an AWS source, like SQS, also needs IAM permissions, and EKS Forge gives the KEDA operator no IAM role yet: add one in the catalog first. For the other limits KEDA sets, see [Why KEDA](/docs/compute/how-autoscaling-works/#why-keda).
 
 </TabItem>
 </Tabs>
 
-Set `maxReplicas` (or `maxReplicaCount`) to the most pods the slowest downstream dependency can serve, e.g. the most pods its connection limit allows. For the other limits on a scale out, see [What Caps a Scale Out](/docs/compute/how-autoscaling-works/#what-caps-a-scale-out).
+Set `maxReplicas` (or `maxReplicaCount`) to the most pods the slowest downstream dependency can serve, as noted in [Check What Scaling Can't Fix](/docs/applications/load-testing/load-test-an-application/#check-what-scaling-cant-fix). For the other limits on a scale out, see [What Caps a Scale Out](/docs/compute/how-autoscaling-works/#what-caps-a-scale-out).
 
 Remove `replicas` from the `Deployment`, and from the per-environment values files if they set it. The HPA sets it, and ArgoCD would revert it to the manifest's value on every sync.
 
@@ -104,7 +104,7 @@ Remove `replicas` from the `Deployment`, and from the per-environment values fil
 
 Before trusting the autoscaler:
 - Set a `readinessProbe`, so a new pod only receives traffic once it can serve it.
-- In `prod`, set `minReplicas` (or `minReplicaCount`) to at least `2`, so one pod's failure or eviction never takes the app down (see [Configure an App per Environment](/docs/applications/configure-an-app-per-environment/)). A value per environment needs a Helm chart: a plain-manifest app uses the same `minReplicas` in every environment.
+- In `prod`, set `minReplicas` (or `minReplicaCount`) to at least `2`, so one pod's failure or eviction never takes the app down (see [Configure an App per Environment](/docs/applications/configure-an-app-per-environment/)). A value per environment needs a Helm chart: a plain-manifest app uses the same `minReplicas` in every environment, so set it to `2` everywhere.
 - Keep the app on a NodePool Karpenter scales (e.g. `elastic`), so new pods get nodes instead of staying `Pending` (see [Schedule Pods](/docs/compute/schedule-pods/)).
 - Add a [`PodDisruptionBudget`](https://kubernetes.io/docs/tasks/run-application/configure-pdb/), so Karpenter never evicts all your replicas at once (see [Scale Down and Disruption](/docs/compute/how-autoscaling-works/#scale-down-and-disruption)).
 
@@ -211,9 +211,9 @@ for i in $(seq 10); do curl -s -o /dev/null -w '%{time_connect}\n' <url>; done
 
 Each line is one TCP handshake, about one round trip, in seconds. Take a typical value in milliseconds as `<rtt>` (e.g. `0.045` gives `45`).
 
-From the root of your app of apps fork, send a steady rate of requests:
+From the root of your app of apps fork, send a steady rate of requests, replacing `<peak>` with the expected peak from [Define the Target](/docs/applications/load-testing/load-test-an-application/#define-the-target):
 ```bash
-k6 run -e BASE_URL=<url> -e RATE=200 -e DURATION=10m -e RTT_MS=<rtt> scripts/k6/alb-load-test.js
+k6 run -e BASE_URL=<url> -e RATE=<peak> -e DURATION=10m -e RTT_MS=<rtt> scripts/k6/alb-load-test.js
 ```
 
 The script reads these inputs:

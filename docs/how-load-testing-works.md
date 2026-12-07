@@ -20,7 +20,7 @@ This is the load test to size an app's autoscaling: it reaches any app, and show
 
 ### What It's Made Of
 The in-cluster load test is three files, next to the app they target (see [`manifests/podinfo/`](../manifests/podinfo/)):
-- A `ConfigMap` holding the k6 script, which says what to request and how hard.
+- A `ConfigMap` holding the k6 script, which says which URL k6 requests (the app's `Service`), and how many virtual users it runs over time.
 - A suspended `CronJob`, which runs k6 with that script when you trigger it.
 - A `CiliumNetworkPolicy`, which lets the k6 pod reach the app.
 
