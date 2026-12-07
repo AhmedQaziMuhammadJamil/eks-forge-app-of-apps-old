@@ -5,7 +5,7 @@ A load test sends synthetic requests to an app, to see how it holds and scales b
 For the steps to load test your own app, see [Load Test an Application](/docs/applications/load-testing/load-test-an-application/).
 
 ## What a Load Test Is Made Of
-A load test is three files, next to the app they target (see [`manifests/podinfo/`](../manifests/podinfo/)):
+The load test that runs inside the cluster is three files, next to the app they target (see [`manifests/podinfo/`](../manifests/podinfo/)):
 - A `ConfigMap` holding the k6 script, which says what to request and how hard.
 - A suspended `CronJob`, which runs k6 with that script when you trigger it.
 - A `CiliumNetworkPolicy`, which lets the k6 pod reach the app.
@@ -22,14 +22,24 @@ flowchart LR
     karpenter["Karpenter"] -->|"adds nodes for"| app
 ```
 
-## Why k6 Runs Inside the Cluster
-k6 runs as a pod, and calls the app's [`Service`](https://kubernetes.io/docs/concepts/services-networking/service/) by its cluster DNS name, like `podinfo.podinfo.svc.cluster.local`. The app needs no hostname, a private app needs no [Tailscale](/docs/networking/tailscale/) connection, and the load doesn't depend on your machine or its network.
+## Inside the Cluster or Through the Load Balancer
+k6 can run in two places, and each tests a different part of the path a request takes.
 
-The k6 pod runs on the [`elastic` NodePool](/docs/compute/how-pods-are-scheduled/#elastic-nodepool), like podinfo. Karpenter launches a node for it if none has room, and removes it after the run.
+**Inside the cluster**, the load test above runs as a pod, and calls the app's [`Service`](https://kubernetes.io/docs/concepts/services-networking/service/) by its cluster DNS name, like `podinfo.podinfo.svc.cluster.local`. The app needs no hostname, a private app needs no [Tailscale](/docs/networking/tailscale/) connection, and the load doesn't depend on your machine or its network. The k6 pod runs on the [`elastic` NodePool](/docs/compute/how-pods-are-scheduled/#elastic-nodepool), like podinfo: Karpenter launches a node for it if none has room, and removes it after the run.
 
-The trade-off is what the load skips. A user's request goes through the gateway and its load balancer before it reaches the app, and k6's doesn't. A run tells you how the app and its autoscaling behave, not how the whole path does.
+The trade-off is what the load skips. A user's request goes through the gateway and its load balancer before it reaches the app, and k6's doesn't. A run tells you how the app and its autoscaling behave, not how the whole path does. An SLO measured at the load balancer, like podinfo's, never sees the load (see [Measure at the Load Balancer](/docs/monitoring/paging/add-an-slo-and-page-alert/#measure-at-the-load-balancer)).
 
-It also means an SLO measured at the load balancer, like podinfo's, never sees the load (see [Measure at the Load Balancer](/docs/monitoring/paging/add-an-slo-and-page-alert/#measure-at-the-load-balancer)). To test such an SLO, k6 has to run outside the cluster, from your machine against the app's public URL (see [Load Test Through the Load Balancer](/docs/applications/load-testing/load-test-an-application/#load-test-through-the-load-balancer)).
+**From your machine**, k6 runs [`scripts/k6/alb-load-test.js`](../scripts/k6/alb-load-test.js) against the app's public URL. Its requests go through the ALB like a user's, so the SLIs measured there, and their alerts, react to the load. The script sends a fixed rate of requests whatever the response time, as real users do, so a slow app sees requests pile up instead of k6 backing off.
+
+The trade-offs are on your side. Only a public app can be reached this way, your machine and its network cap the rate, and k6's timings include the round trip to the ALB. The ALB's metrics are then the reference, not k6's summary.
+
+| | Inside the cluster | From your machine |
+|---|---|---|
+| **What it tests** | The app and its autoscaling | The whole path through the ALB, and the SLOs measured there |
+| **Use it to** | Find one pod's capacity, and size the autoscaler on it | Check an SLO and its alerts under load |
+| **Reaches** | Any app, private ones included | Public apps only |
+
+The two complement each other: size the autoscaler inside the cluster, then check through the load balancer that users get the SLO. For the steps, see [Load Test an Application](/docs/applications/load-testing/load-test-an-application/).
 
 ## Why a Suspended CronJob
 A load test should run when you ask for it, not when it's deployed. A plain [`Job`](https://kubernetes.io/docs/concepts/workloads/controllers/job/) in git does the opposite: it runs once, as soon as ArgoCD syncs it, in every environment the app of apps repository deploys to. And running it again means deleting it first, so ArgoCD recreates it.
