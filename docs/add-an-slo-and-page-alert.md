@@ -85,11 +85,11 @@ To measure your app's SLIs at the ALB the same way:
 - **Tag that ALB.** Set `eks-forge.io/slo-service: <name>` under `tags` in the Gateway's values file, as in [`public-gateway-values.yaml`](../charts/gateway-api/gateway/public-gateway-values.yaml). `yace` then exports its metrics with the label `tag_eks_forge_io_slo_service="<name>"`.
 - **Sum, never rate.** Each series holds one count per minute, so sum it with `sum_over_time`, as above.
 - **Fall back to 0, then drop a zero total.** CloudWatch publishes a `5xx` metric only once it's nonzero, and stops `RequestCount` when no pod is behind the ALB. Wrap each term in `or vector(0)`, after `sum`. Then filter the total with `> 0`, so it's empty instead of 0 when both its terms are missing (e.g. while `yace` restarts). A ratio of 0/0 is `NaN`, and a single `NaN` sample makes Sloth's 30-day error budget `NaN` for 30 days.
-- **Add the ALB's `503` to the total.** The ALB answers `503` when no pod is healthy, and those requests are missing from `RequestCount`. Without them, the error ratio goes above 1 during an outage.
+- **Add the ALB's `503` to the total.** The ALB answers `503` when no pod is registered behind it, and those requests are missing from `RequestCount`. Without them, the error ratio goes above 1 during an outage.
 - **Count `502` and `504` in an availability SLO.** The ALB generates them itself, so they're missing from `TargetResponseTime`, and a latency SLO never sees them.
-- **Page on a full outage separately.** Probes keep failing even with no traffic, which leaves the SLIs without data. Add a page alert on the blackbox probe of your app's URL, as in [`podinfo-down.yaml`](../manifests/podinfo/podinfo-down.yaml).
+- **Page on a full outage separately.** With little or no traffic, the SLIs count too few requests to page reliably, while a probe keeps failing. Add a page alert on the blackbox probe of your app's URL, as in [`podinfo-down.yaml`](../manifests/podinfo/podinfo-down.yaml).
 
-CloudWatch data reaches Prometheus 3 to 5 minutes late, so the alerts fire and resolve a few minutes late. The first `5xx` an ALB ever returns can take up to 15 minutes more to show up, while `yace` discovers the new metric. `yace` re-exports 15 minutes of data, so those errors still count, but the 5-minute alert windows already evaluated never see them: a short burst then fires only the ticket alert.
+CloudWatch data reaches Prometheus 3 to 5 minutes late, so the alerts fire and resolve a few minutes late. The first `5xx` an ALB ever returns can take up to 15 minutes more to show up, while `yace` discovers the new metric. `yace` re-exports 15 minutes of data, so those errors still count, and the first page on a new ALB comes that much later.
 
 For the metrics `yace` exports, see the [`yace` Helm Chart](/docs/reference/helm_charts/monitoring/yace/) reference.
 
