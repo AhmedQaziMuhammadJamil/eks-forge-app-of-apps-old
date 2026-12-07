@@ -111,7 +111,12 @@ kube-prometheus-stack:
           password: $__env{MY_DB_PASSWORD}
 ```
 
-Grafana reads its env vars when its pod starts, so after the credential is rotated, restart Grafana for it to take effect. For why Grafana can't read the `Secret` itself, see [Why Monitoring Components Can't Read Secrets](/docs/monitoring/how-monitoring-works/#why-monitoring-components-cant-read-secrets).
+Grafana reads its env vars when its pod starts, so after the credential is rotated, restart Grafana for it to take effect:
+```bash
+kubectl rollout restart deployment kube-prometheus-stack-grafana -n monitoring
+```
+
+For why Grafana can't read the `Secret` itself, see [Why Monitoring Components Can't Read Secrets](/docs/monitoring/how-monitoring-works/#why-monitoring-components-cant-read-secrets).
 
 If your app needs the `Secret` before it starts (e.g. to mount it or to set a password on first boot), add `<app>-secrets` to its `# Depends on:` comment in [`apps/core/values.yaml`](../apps/core/values.yaml), and recompute its `syncWave` (see [Set the Sync Wave](/docs/applications/add-edit-or-remove-an-app/#set-the-sync-wave)). For example, `kube-prometheus-stack` runs after `alertmanager-secrets` (wave `5`), at wave `6`:
 ```yaml
