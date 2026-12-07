@@ -70,7 +70,7 @@ For per-environment overrides, read [Configure an App per Environment](/docs/app
 
 ## Secret Access
 
-A component gets Secret read access through the Kubernetes API only if it manages Secrets. Loki can't read Secrets. An app reads its `Secret` as a volume mount or an env var instead, as in [Pass a Secret to an App](/docs/applications/pass-a-secret-to-an-app/).
+Only the components that need Secrets across the cluster can read them all through the Kubernetes API. Loki can't read Secrets. An app reads its `Secret` as a volume mount or an env var instead, as in [Pass a Secret to an App](/docs/applications/pass-a-secret-to-an-app/).
 
 ## Upstream Dependencies
 

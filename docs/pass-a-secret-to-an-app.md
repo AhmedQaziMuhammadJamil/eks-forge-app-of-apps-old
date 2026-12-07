@@ -92,7 +92,7 @@ kube-prometheus-stack:
         - alertmanager-slack-bot
 ```
 
-Mount the `Secret` as a volume or pass it in as an env var. Don't have your app read it through the Kubernetes API. Only components that manage Secrets get that access, so Grafana, Loki, Alloy, and kube-state-metrics can't read Secrets.
+Mount the `Secret` as a volume or pass it in as an env var. Don't have your app read it through the Kubernetes API. Only components that need Secrets across the cluster get that access, so Grafana, Loki, Alloy, and kube-state-metrics can't read Secrets.
 
 To give a Grafana datasource a credential, sync the `Secret` into `monitoring`, then pass it to Grafana as an env var and reference it with `$__env{...}`. For example, a hypothetical datasource with a password, in [`charts/monitoring/kube-prometheus-stack/values.yaml`](../charts/monitoring/kube-prometheus-stack/values.yaml):
 ```yaml
