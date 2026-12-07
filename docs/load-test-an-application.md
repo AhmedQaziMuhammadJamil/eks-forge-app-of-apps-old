@@ -5,7 +5,7 @@ import TabItem from '@theme/TabItem';
 
 # How to Load Test an Application
 
-This guide shows you how to size an app's autoscaling from a load test: send load to one pod with [k6](https://grafana.com/docs/k6/latest/) from inside the cluster, find how much it handles within its SLO, then scale on that. You need it when you add an app that must scale with its traffic, or before a release changes how it handles load. It assumes you've created a branch in your app of apps fork, as in [Point Dev at Your Branch](/docs/applications/add-edit-or-remove-an-app/#point-dev-at-your-branch).
+This guide shows you how to find how much load one pod of an app handles within its SLO: send it load with [k6](https://grafana.com/docs/k6/latest/) from inside the cluster, right-size the pod under that load, then ramp past what it handles. It ends with one pod's capacity, in requests per second. You need it when you add an app that must scale with its traffic, or before a release changes how it handles load. It assumes you've created a branch in your app of apps fork, as in [Point Dev at Your Branch](/docs/applications/add-edit-or-remove-an-app/#point-dev-at-your-branch), and that your app runs in `dev` (if not, follow [Test in Dev](/docs/applications/add-edit-or-remove-an-app/#test-in-dev) first).
 
 If you're new to load testing in EKS Forge, read [How Load Testing Works](/docs/applications/load-testing/how-load-testing-works/) first.
 
@@ -15,21 +15,13 @@ Every file below goes next to your app's files: in `manifests/<name>/` for plain
 
 Write down two things before any test:
 - **The SLO**: what users must get, e.g. 99% of requests in 100ms or less. If the app has SLOs already, use them (see [Add an SLO & Page Alert](/docs/monitoring/paging/add-an-slo-and-page-alert/)).
-- **The traffic pattern**: the expected peak, how fast traffic ramps up to it, and whether it comes in bursts.
+- **The traffic pattern**: the expected peak in requests per second, and how fast traffic ramps up to it. If the app already serves real traffic, read its current peak from its dashboards in Grafana (see [Explore Your Metrics](/docs/monitoring/get-started/metrics/)).
 
 ## Check What Scaling Can't Fix
 
 More pods only help if the app is stateless: any pod can serve any request, and a pod can be removed at any time.
 
-Then list what the app calls downstream (a database, a queue, another service). Adding pods doesn't scale them. Each new pod also opens its own connections, so a scale out can exhaust a database's connection limit. Cap `maxReplicas` (or `maxReplicaCount`) at what the slowest downstream dependency can serve.
-
-## Look at the Current Traffic
-
-If the app already runs, open its dashboards in Grafana (see [Explore Your Metrics](/docs/monitoring/get-started/metrics/)) and note its peak requests per second, its latency, and its pods' CPU and memory usage. If it doesn't run yet, deploy it to `dev` first, by following [Test in Dev](/docs/applications/add-edit-or-remove-an-app/#test-in-dev).
-
-## Right-Size the Pod
-
-Set the container's CPU and memory `requests` from its Goldilocks recommendation, by following [Right-Size a Workload](/docs/compute/right-size-a-workload/). Do it before measuring a pod's capacity: with a CPU limit, the CPU a pod gets caps the load it handles, so a capacity measured before right-sizing no longer holds after.
+Then list what the app calls downstream (a database, a queue, another service). Adding pods doesn't scale them. Each new pod also opens its own connections, so a scale out can exhaust a database's connection limit. Note how many pods the slowest downstream dependency can serve: it caps the app's autoscaling.
 
 ## Add the Load Test
 
@@ -155,22 +147,65 @@ Deploy your change to `dev` by following [Test in Dev](/docs/applications/add-ed
 kubectl get cronjob k6-loadtest -n <namespace>
 ```
 
-## Run the Load Test
+## Right-Size Under Load
 
-Create a `Job` from the `CronJob`, replacing `<job>` with a name for this run (e.g. `k6-loadtest-1`):
+A pod's capacity depends on its CPU and memory: with a CPU limit, the CPU a pod gets caps the load it handles. So set its `requests` and `limits` first, from what it uses under realistic load. A recommendation read while the app is idle is too low, and so is a capacity measured on a pod sized from it.
+
+In the `ConfigMap`, under `script.js`, replace `options` with a [`constant-arrival-rate`](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/constant-arrival-rate/) scenario, which sends a steady number of requests per second. Set `rate` so each pod gets its share of the peak from [Define the Target](#define-the-target): the peak divided by the pods your app runs in `prod` (`2` for a new app), times the pods your app runs in `dev`. Set `duration` longer than you expect to need, since you stop the run yourself:
+```js
+export const options = {
+  scenarios: {
+    steady_load: {
+      executor: 'constant-arrival-rate',
+      rate: 100,        // requests per second
+      timeUnit: '1s',
+      duration: '24h',  // stopped by deleting the Job
+      preAllocatedVUs: 20,
+      maxVUs: 100,
+    },
+  },
+};
+```
+
+Push and sync, as in [Test in Dev](/docs/applications/add-edit-or-remove-an-app/#test-in-dev). Then create a `Job` from the `CronJob`, replacing `<job>` with a name for this run (e.g. `k6-steady-1`):
 ```bash
 kubectl create job --from=cronjob/k6-loadtest <job> -n <namespace>
 ```
 
-Each run needs a new name, unless you delete the previous `Job` first (see [Clean Up](#clean-up)).
+Each run needs a new name, unless you delete the previous `Job` first.
 
 :::warning
-This load isn't what your users send. k6 calls your app's `Service` directly, so its requests skip the gateway and its ALB, and an SLO measured at the ALB never sees them. To test such an SLO, see [Load Test Through the Load Balancer](#load-test-through-the-load-balancer).
+This load isn't what your users send. k6 calls your app's `Service` directly, so its requests skip the gateway and its ALB, and an SLO measured at the ALB never sees them. To test such an SLO, see [Load Test Through the Load Balancer](/docs/applications/load-testing/autoscale-an-application/#load-test-through-the-load-balancer).
 :::
+
+Follow k6's output:
+```bash
+kubectl logs -f job/<job> -n <namespace>
+```
+
+If k6 warns of insufficient VUs or reports `dropped_iterations`, it can't keep up the `rate`: raise `maxVUs`.
+
+Leave the load running, and check what the pods use under it:
+```bash
+kubectl top pod -n <namespace>
+```
+
+If the pods' CPU sits at their limit, the load is more than they can serve, and the recommendation stays capped below what it needs. Lower `rate` or run more pods, and start again.
+
+Then open the app in Goldilocks, as in [Read the Recommendation](/docs/compute/right-size-a-workload/#read-the-recommendation). The recommendation comes from the pods' usage over the past days, weighted toward the most recent, so it catches up with the new load slowly. Memory usually catches up sooner, but CPU can take several hours: until then, its recommendation can stay at the idle value without changing. It's ready once the **Guaranteed QoS** CPU and memory reach what `kubectl top pod` shows under the load.
+
+Once the recommendation is ready, stop k6 by deleting the `Job`:
+```bash
+kubectl delete job <job> -n <namespace>
+```
+
+Then set the requests and limits from the recommendation, by following [Set the Requests and Limits](/docs/compute/right-size-a-workload/#set-the-requests-and-limits). Push and sync.
 
 ## Find One Pod's Capacity
 
-Pause autoscaling at one pod, so the whole load lands on it:
+Run your app at one pod, so the whole load lands on it. If it has no autoscaler and its `Deployment` sets no `replicas`, it already runs one pod. If it sets more, set `replicas` to `1` in `dev` until the test is over.
+
+If the app already has an autoscaler, pause it at one pod instead:
 
 <Tabs groupId="autoscaler">
 <TabItem value="hpa" label="HPA">
@@ -188,9 +223,11 @@ kubectl annotate scaledobject <name> -n <namespace> autoscaling.keda.sh/paused-r
 </TabItem>
 </Tabs>
 
-If your app has no autoscaler yet, it already runs one pod, as long as its `Deployment` sets no `replicas` above `1`.
-
-Run the load test (see [Run the Load Test](#run-the-load-test)). Its `stages` must ramp past what one pod handles, so the latency breaks before the end of the run.
+In the script, restore the `ramping-vus` scenario of [`manifests/podinfo/k6-loadtest-script.yaml`](../manifests/podinfo/k6-loadtest-script.yaml). Its `stages` must ramp past what one pod handles, so the latency breaks before the end of the run. If the requests per second still grow at the highest `target`, raise it and run again. Push, sync, then create a new `Job` and follow its output, as in [Right-Size Under Load](#right-size-under-load):
+```bash
+kubectl create job --from=cronjob/k6-loadtest <job> -n <namespace>
+kubectl logs -f job/<job> -n <namespace>
+```
 
 Then, in Prometheus (see [Explore Your Metrics](/docs/monitoring/get-started/metrics/)), graph the pod's requests per second and the share of requests within the SLO's latency. For example, for podinfo's SLO of 100ms or less:
 ```promql
@@ -201,187 +238,27 @@ sum(rate(http_request_duration_seconds_bucket{namespace="podinfo", path!~"health
 sum(rate(http_request_duration_seconds_count{namespace="podinfo", path!~"healthz|readyz|metrics"}[2m]))
 ```
 
-The pod's capacity is the highest requests per second before either the second query drops below the SLO's objective (e.g. `0.99`), or the requests per second stop growing while k6 keeps adding virtual users. Then check k6's `http_req_duration` in its summary. The app's own histogram only times requests once its handler starts, so it misses the time requests wait in a saturated pod.
+The pod's capacity is the highest requests per second before either the second query drops below the SLO's objective (e.g. `0.99`), or the requests per second stop growing while k6 keeps adding virtual users.
 
 For example, one podinfo pod plateaus at about 430 requests per second, its CPU pinned at its `50m` limit, while its own histogram still shows 99% of requests in 100ms or less.
 
-Resume autoscaling afterwards: revert the HPA change, or remove the annotation with `kubectl annotate scaledobject <name> -n <namespace> autoscaling.keda.sh/paused-replicas-`.
+That's why the plateau counts as much as the SLO query. The app's own histogram only times a request once its handler starts, so it misses the time requests wait in a saturated pod. k6 times each request from the client, wait included, so trust k6 where they disagree.
 
-## Pick the Scaling Metric
-
-Pick the metric that grows with the load of your app, and set its target at about 70% of the pod's capacity. The rest is headroom for the traffic that arrives while new pods start.
-
-| Workload | Metric | Autoscaler |
-|----------|--------|------------|
-| CPU-bound requests (e.g. encoding, compression) | CPU usage | HPA |
-| Short requests of similar cost | Requests per second per pod | KEDA, `prometheus` trigger |
-| Requests that wait on a database or another service | In-flight requests per pod, if the app exposes them | KEDA, `prometheus` trigger |
-| Queue workers | Queue depth (e.g. SQS messages visible) | KEDA, the queue's scaler |
-| Inference servers | Requests waiting in the server's queue | KEDA, `prometheus` trigger |
-
-CPU is a poor signal for anything not CPU-bound: a pod waiting on its database uses little CPU while its latency breaks the SLO.
-
-For podinfo, the target is 300 requests per second per pod, about 70% of its 430.
-
-## Add the Autoscaler
-
-<Tabs groupId="autoscaler">
-<TabItem value="hpa" label="HPA">
-
-Add a [`HorizontalPodAutoscaler`](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/) that targets your app's `Deployment`, with its range of replicas and the CPU usage to hold:
-```yaml
-apiVersion: autoscaling/v2
-kind: HorizontalPodAutoscaler
-metadata:
-  name: <name>
-spec:
-  scaleTargetRef:
-    apiVersion: apps/v1
-    kind: Deployment
-    name: <name>
-  minReplicas: 1
-  maxReplicas: 10
-  metrics:
-    - type: Resource
-      resource:
-        name: cpu
-        target:
-          type: Utilization
-          averageUtilization: 70
+k6's summary covers the whole ramp, past saturation included, so confirm the capacity with a steady run at it. Switch the script back to the `constant-arrival-rate` scenario from [Right-Size Under Load](#right-size-under-load), with `rate` set to the capacity, `maxVUs` raised until k6 reports no `dropped_iterations`, a `duration` of a few minutes, and a [threshold](https://grafana.com/docs/k6/latest/using-k6/thresholds/) on the SLO's latency, e.g. for 99% in 100ms or less:
+```js
+export const options = {
+  thresholds: {
+    http_req_duration: ['p(99)<100'],
+  },
+  scenarios: {
+    ...
+  },
+};
 ```
 
-The HPA measures usage as a share of the CPU `requests`, so set one on every container.
+Push, sync, then create a new `Job` and follow its output, as above. If k6 reports the threshold as crossed, the capacity is too high: lower it and run again.
 
-</TabItem>
-<TabItem value="keda" label="KEDA">
-
-Add a [KEDA `ScaledObject`](https://keda.sh/docs/latest/reference/scaledobject-spec/) that targets your app's `Deployment`. KEDA creates and owns the HPA. For example, podinfo scales on its requests per second, in [`manifests/podinfo/podinfo-scaledobject.yaml`](../manifests/podinfo/podinfo-scaledobject.yaml):
-```yaml
-apiVersion: keda.sh/v1alpha1
-kind: ScaledObject
-metadata:
-  name: podinfo
-spec:
-  scaleTargetRef:
-    name: podinfo
-  minReplicaCount: 1
-  maxReplicaCount: 10
-  fallback:
-    failureThreshold: 3
-    replicas: 1
-    behavior: currentReplicasIfHigher
-  triggers:
-    - type: prometheus
-      metadata:
-        serverAddress: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
-        query: sum(rate(http_request_duration_seconds_count{namespace="podinfo"}[2m]))
-        threshold: "300"
-        ignoreNullValues: "false"
-  ...
-```
-
-In it:
-- `query` returns the total for all pods. KEDA divides it by the number of replicas and compares the result to `threshold`, the target per pod. It keeps the probe and scrape requests, unlike the SLO: they add little next to `threshold`, and they keep the series alive while the app is idle.
-- `fallback` applies when KEDA can't read the metric 3 times in a row: Prometheus is down, or, with `ignoreNullValues: "false"`, the query returns no series (e.g. Prometheus stopped scraping the app). `currentReplicasIfHigher` keeps the current replicas, or `replicas` if there are fewer, so the app never scales down while KEDA can't see its load.
-
-For another trigger, see KEDA's [Scalers](https://keda.sh/docs/latest/scalers/). A trigger on a source other than Prometheus needs a matching egress rule in [`charts/scaling/keda/templates/network-policy-operator.yaml`](../charts/scaling/keda/templates/network-policy-operator.yaml), and AWS sources need permissions (see [Pass Terraform Values to an App](/docs/applications/pass-terraform-values-to-an-app/)).
-
-</TabItem>
-</Tabs>
-
-In the `Deployment`, remove `replicas`. The HPA sets it, and ArgoCD would revert it to the manifest's value on every sync.
-
-## Prepare for the Scale Out
-
-Before trusting the autoscaler:
-- Set a `readinessProbe`, so a new pod only receives traffic once it can serve it.
-- In `prod`, set `minReplicas` (or `minReplicaCount`) to at least `2`, so one pod's failure or eviction never takes the app down (see [Configure an App per Environment](/docs/applications/configure-an-app-per-environment/)).
-- Keep the app on a NodePool Karpenter scales (e.g. `elastic`), so new pods get nodes instead of staying `Pending` (see [Schedule Pods](/docs/compute/schedule-pods/)).
-
-## Load Test Past the Peak
-
-Edit the `stages` to ramp past the expected peak, then push, sync, and run the load test again.
-
-Follow k6's output. It ends with a summary of the run, including the share of failed requests (`http_req_failed`) and the response times (`http_req_duration`):
-```bash
-kubectl logs -f job/<job> -n <namespace>
-```
-
-In another terminal, watch the autoscaler add replicas as the load grows, then remove them:
-
-<Tabs groupId="autoscaler">
-<TabItem value="hpa" label="HPA">
-
-```bash
-kubectl get hpa <name> -n <namespace> -w
-```
-
-If its `TARGETS` column still shows `<unknown>` after a minute, the HPA can't read the CPU usage. Its events say why, most often a container with no CPU `requests`:
-```bash
-kubectl describe hpa <name> -n <namespace>
-```
-
-</TabItem>
-<TabItem value="keda" label="KEDA">
-
-KEDA names the HPA it creates `keda-hpa-<name>`. Its `TARGETS` column shows the metric per pod against `threshold`:
-```bash
-kubectl get hpa keda-hpa-<name> -n <namespace> -w
-```
-
-If `TARGETS` shows `<unknown>`, or the `ScaledObject` shows `Fallback=True`, KEDA can't read the trigger's metric. The `ScaledObject`'s conditions say so, and the KEDA operator's logs hold the trigger's error (e.g. Prometheus unreachable):
-```bash
-kubectl describe scaledobject <name> -n <namespace>
-kubectl logs -n keda -l app.kubernetes.io/name=keda-operator
-```
-
-</TabItem>
-</Tabs>
-
-If every request fails, a network policy is dropping them. See [Find Dropped Traffic](/docs/security/write-network-policies/#find-dropped-traffic).
-
-During the run, check the latency in k6's summary (`http_req_duration`) against the SLO. If the latency breaks the SLO, the app scaled too late: lower the target, raise `minReplicas`, or check what kept new pods from starting. Then run again.
-
-## Load Test Through the Load Balancer
-
-Skip this section if your app has no SLO measured at its ALB (see [Measure at the Load Balancer](/docs/monitoring/paging/add-an-slo-and-page-alert/#measure-at-the-load-balancer)).
-
-Run k6 from your machine against the app's public URL, with [`scripts/k6/alb-load-test.js`](../scripts/k6/alb-load-test.js). Its requests then go through the ALB, like a user's.
-
-[Install k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) on your machine.
-
-k6 times each response from your machine, round trip to the ALB included. The script subtracts that round trip to approximate the ALB's `TargetResponseTime`. Measure it, replacing `<url>` with your app's public URL, like `https://podinfo.public.dev.<base_domain>/`:
-```bash
-for i in $(seq 10); do curl -s -o /dev/null -w '%{time_connect}\n' <url>; done
-```
-
-Each line is one TCP handshake, about one round trip, in seconds. Take a typical value in milliseconds as `<rtt>` (e.g. `0.045` gives `45`).
-
-From the root of your app of apps fork, send a steady rate of requests:
-```bash
-k6 run -e BASE_URL=<url> -e RATE=200 -e DURATION=10m -e RTT_MS=<rtt> scripts/k6/alb-load-test.js
-```
-
-The script reads these inputs:
-
-| Input | Default | What it sets |
-|---|---|---|
-| `BASE_URL` | none, required | The URL to request |
-| `RATE` | `200` | Requests per second, whatever the response time |
-| `DURATION` | `10m` | How long the run lasts |
-| `RTT_MS` | `0` | The round trip to subtract, in milliseconds |
-| `VUS` | `200` | Virtual users k6 starts with |
-| `MAX_VUS` | `1000` | Virtual users k6 can add to keep up the rate |
-
-k6's summary counts `server_fast` and `server_slow`, the requests in 100ms or less and over it, and `status_5xx`. The 100ms is podinfo's latency threshold, set in the script: change it to your SLO's. They're approximate, since the round trip varies during a run. The ALB's metrics are the reference.
-
-During the run, watch your SLOs in Grafana's **SLO / Detail** dashboard and their alerts in Prometheus, as in [Check the SLOs](/docs/monitoring/paging/add-an-slo-and-page-alert/#check-the-slos). The ALB's metrics reach Prometheus 3 to 5 minutes late, so wait that long before reading the effect of a change in load. If the SLO breaks, change the autoscaler as in [Load Test Past the Peak](#load-test-past-the-peak), then run again.
-
-## Promote to Prod
-
-Open a pull request and merge it, as in [Open a Pull Request](/docs/applications/add-edit-or-remove-an-app/#open-a-pull-request). The autoscaler and the `CronJob` ship to `staging` and `prod` with your next release. The `CronJob` stays suspended there until someone triggers it.
-
-After the release, watch the app's dashboards and the SLO alerts under real traffic, and adjust the target if real requests cost more or less than the test's.
+Once you have the capacity, put the app back as it was: restore the `Deployment`'s `replicas`, revert the HPA change, or remove the annotation with `kubectl annotate scaledobject <name> -n <namespace> autoscaling.keda.sh/paused-replicas-`.
 
 ## Clean Up
 
@@ -389,3 +266,5 @@ Delete each `Job` once you've read its output:
 ```bash
 kubectl delete job <job> -n <namespace>
 ```
+
+Then, if the expected peak stays under about 70% of the capacity times the pods the app runs in `prod`, it needs no autoscaler: open a pull request with the new requests and the load test, as in [Open a Pull Request](/docs/applications/add-edit-or-remove-an-app/#open-a-pull-request), and ship it with [Release an App Change](/docs/applications/release-an-app-change/). Otherwise, scale the app on its capacity by following [Autoscale an Application](/docs/applications/load-testing/autoscale-an-application/), which reuses this load test to check the scale out.

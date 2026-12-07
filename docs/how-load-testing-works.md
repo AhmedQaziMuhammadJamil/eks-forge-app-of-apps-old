@@ -2,7 +2,7 @@
 # How Load Testing Works
 
 A load test sends synthetic requests to an app, to see how it holds and scales before real users find out for you. EKS Forge load tests podinfo with [k6](https://grafana.com/docs/k6/latest/), in two ways: from inside the cluster, and through its load balancer. This page explains how each is built, and why.
-For the steps to load test your own app, see [Load Test an Application](/docs/applications/load-testing/load-test-an-application/).
+For the steps to load test your own app, see [Load Test an Application](/docs/applications/load-testing/load-test-an-application/). To then autoscale it, see [Autoscale an Application](/docs/applications/load-testing/autoscale-an-application/).
 
 ## Where k6 Runs
 k6 can run in two places, and each tests a different part of the path a request takes:
@@ -79,7 +79,7 @@ Wherever k6 runs, the app's [HorizontalPodAutoscaler](https://kubernetes.io/docs
 
 podinfo's `ScaledObject`, in [`manifests/podinfo/podinfo-scaledobject.yaml`](../manifests/podinfo/podinfo-scaledobject.yaml), keeps the requests per second (RPS) of each podinfo pod at a target. KEDA reads the total RPS from Prometheus and serves it to the HPA it created, which adds or removes pods to get back to that target, between its minimum and maximum number of replicas.
 
-Pods need nodes. When a new pod doesn't fit on the existing `elastic` nodes, Karpenter launches one for it. When the load drops, the HPA removes the pods, and Karpenter removes the nodes left underused.
+Pods need nodes. When a new pod doesn't fit on the existing `elastic` nodes, Karpenter launches one for it. When the load drops, the HPA removes the pods, and Karpenter removes the nodes left underused. For how these steps chain for any app, and what limits them, see [How Autoscaling Works](/docs/compute/how-autoscaling-works/).
 
 ```mermaid
 ---
@@ -100,8 +100,8 @@ sequenceDiagram
     karpenter->>podinfo: Removes the underused nodes
 ```
 
-The `Deployment` sets no `replicas`. The HPA owns that field, and ArgoCD reverts whatever drifts from git: with a number in the manifest, each sync would set the replicas back to it, against the HPA.
+podinfo's `Deployment` sets no `replicas`, since the HPA owns that field (see [Why KEDA](/docs/compute/how-autoscaling-works/#why-keda)).
 
-The HPA also scales down faster than the default. Kubernetes waits for several minutes of lower usage before it removes pods, and podinfo's `ScaledObject` shortens that wait, so a run shows the scale down without it. It's a demo setting: a real app usually keeps the default, so a short dip in traffic doesn't remove pods it needs a minute later.
+podinfo's `ScaledObject` also shortens the HPA's scale-down wait, so a run shows the scale down without waiting for the default. It's a demo setting: a real app keeps the default (see [Scale Down and Disruption](/docs/compute/how-autoscaling-works/#scale-down-and-disruption)).
 
-But podinfo never scales down blind. The `ScaledObject`'s query counts every request podinfo serves, probes and Prometheus scrapes included, so its series exists as long as Prometheus scrapes podinfo. An empty result then means a lost scrape, not an idle app. KEDA treats it as an error, and after a few errors in a row it holds the current replicas instead of reading `0` and removing pods. The fields that set this are in [Add the Autoscaler](/docs/applications/load-testing/load-test-an-application/#add-the-autoscaler).
+But podinfo never scales down blind. Its query counts every request podinfo serves, probes and Prometheus scrapes included, so its series exists as long as Prometheus scrapes podinfo. An empty result then means a lost scrape, not an idle app, and the `fallback` holds the current replicas (see [When Something Fails](/docs/compute/how-autoscaling-works/#when-something-fails)). The fields that set this are in [Add the Autoscaler](/docs/applications/load-testing/autoscale-an-application/#add-the-autoscaler).
