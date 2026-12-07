@@ -164,6 +164,10 @@ kubectl create job --from=cronjob/k6-loadtest <job> -n <namespace>
 
 Each run needs a new name, unless you delete the previous `Job` first (see [Clean Up](#clean-up)).
 
+:::warning
+This load isn't what your users send. k6 calls your app's `Service` directly, so its requests skip the gateway and its ALB, and an SLO measured at the ALB never sees them. To test such an SLO, see [Load Test Through the Load Balancer](#load-test-through-the-load-balancer).
+:::
+
 ## Find One Pod's Capacity
 
 Pause autoscaling at one pod, so the whole load lands on it:
@@ -336,7 +340,42 @@ kubectl logs -n keda -l app.kubernetes.io/name=keda-operator
 
 If every request fails, a network policy is dropping them. See [Find Dropped Traffic](/docs/security/write-network-policies/#find-dropped-traffic).
 
-During the run, check the latency in k6's summary (`http_req_duration`) against the SLO. An SLO measured at the ALB, like podinfo's (see [Measure at the Load Balancer](/docs/monitoring/paging/add-an-slo-and-page-alert/#measure-at-the-load-balancer)), doesn't see this load, since k6 calls the `Service` directly. If the latency breaks the SLO, the app scaled too late: lower the target, raise `minReplicas`, or check what kept new pods from starting. Then run again.
+During the run, check the latency in k6's summary (`http_req_duration`) against the SLO. If the latency breaks the SLO, the app scaled too late: lower the target, raise `minReplicas`, or check what kept new pods from starting. Then run again.
+
+## Load Test Through the Load Balancer
+
+Skip this section if your app has no SLO measured at its ALB (see [Measure at the Load Balancer](/docs/monitoring/paging/add-an-slo-and-page-alert/#measure-at-the-load-balancer)).
+
+Run k6 from your machine against the app's public URL, with [`scripts/k6/alb-load-test.js`](../scripts/k6/alb-load-test.js). Its requests then go through the ALB, like a user's.
+
+[Install k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) on your machine.
+
+k6 times each response from your machine, round trip to the ALB included. The script subtracts that round trip to approximate the ALB's `TargetResponseTime`. Measure it, replacing `<url>` with your app's public URL, like `https://podinfo.public.dev.<base_domain>/`:
+```bash
+for i in $(seq 10); do curl -s -o /dev/null -w '%{time_connect}\n' <url>; done
+```
+
+Each line is one TCP handshake, about one round trip, in seconds. Take a typical value in milliseconds as `<rtt>` (e.g. `0.045` gives `45`).
+
+From the root of your app of apps fork, send a steady rate of requests:
+```bash
+k6 run -e BASE_URL=<url> -e RATE=200 -e DURATION=10m -e RTT_MS=<rtt> scripts/k6/alb-load-test.js
+```
+
+The script reads these inputs:
+
+| Input | Default | What it sets |
+|---|---|---|
+| `BASE_URL` | none, required | The URL to request |
+| `RATE` | `200` | Requests per second, whatever the response time |
+| `DURATION` | `10m` | How long the run lasts |
+| `RTT_MS` | `0` | The round trip to subtract, in milliseconds |
+| `VUS` | `200` | Virtual users k6 starts with |
+| `MAX_VUS` | `1000` | Virtual users k6 can add to keep up the rate |
+
+k6's summary counts `server_fast` and `server_slow`, the requests in 100ms or less and over it, and `status_5xx`. The 100ms is podinfo's latency threshold, set in the script: change it to your SLO's. They're approximate, since the round trip varies during a run. The ALB's metrics are the reference.
+
+During the run, watch your SLOs in Grafana's **SLO / Detail** dashboard and their alerts in Prometheus, as in [Check the SLOs](/docs/monitoring/paging/add-an-slo-and-page-alert/#check-the-slos). The ALB's metrics reach Prometheus 3 to 5 minutes late, so wait that long before reading the effect of a change in load. If the SLO breaks, change the autoscaler as in [Load Test Past the Peak](#load-test-past-the-peak), then run again.
 
 ## Promote to Prod
 
