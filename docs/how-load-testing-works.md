@@ -2,6 +2,7 @@
 # How Load Testing Works
 
 A load test sends synthetic requests to an app, to see how it holds and scales before real users find out for you. EKS Forge load tests podinfo with [k6](https://grafana.com/docs/k6/latest/), in two ways: from inside the cluster, and through its load balancer. This page explains how each is built, and why.
+
 For the steps to load test your own app, see [Load Test an Application](/docs/applications/load-testing/load-test-an-application/). To then autoscale it, see [Autoscale an Application](/docs/applications/load-testing/autoscale-an-application/).
 
 ## Where k6 Runs
@@ -9,7 +10,7 @@ k6 can run in two places, and each tests a different part of the path a request 
 
 | | Inside the cluster | Through the load balancer |
 |---|---|---|
-| **What it tests** | The app and its autoscaling | The whole path through the Application Load Balancer (ALB), and the SLOs measured there |
+| **What it tests** | The app and its autoscaling (skips the gateway and load balancer) | The whole path through the Application Load Balancer (ALB), and the SLOs measured there |
 | **Use it to** | Find one pod's capacity, and size the autoscaler on it | Check an SLO and its alerts under load |
 | **Reaches** | Any app, private ones included | Public apps only |
 
@@ -17,6 +18,8 @@ The two complement each other: the in-cluster test sizes the autoscaler, and the
 
 ## Inside the Cluster
 This is the load test to size an app's autoscaling: it reaches any app, and shows how the app and its autoscaler behave under load.
+
+Its trade-off is that k6's requests skip part of the path. A user's request goes through the gateway and its load balancer before it reaches the app, while k6's go straight to the `Service`. A run then shows how the app and its autoscaling behave, not the whole path. An SLO measured at the load balancer, like podinfo's, never sees the load (see [Measure at the Load Balancer](/docs/monitoring/paging/add-an-slo-and-page-alert/#measure-at-the-load-balancer)).
 
 ### What It's Made Of
 The in-cluster load test is three files, next to the app they target (see [`manifests/podinfo/`](../manifests/podinfo/)):
@@ -26,23 +29,22 @@ The in-cluster load test is three files, next to the app they target (see [`mani
 
 ```mermaid
 flowchart LR
-    you["You"] -->|"create a Job from"| cron["CronJob<br/>k6-loadtest"]
-    cron -->|"runs"| k6["k6 pod"]
+    you["You"] -->|"kubectl create job --from"| cron["CronJob<br/>k6-loadtest"]
+    cron -->|"copied into"| job["Job"]
+    job -->|"runs"| k6["k6 pod"]
     script["ConfigMap<br/>k6-loadtest-script"] -->|"mounted into"| k6
     k6 -->|"HTTP requests"| app["podinfo pods"]
 ```
 
 ### Why k6 Runs as a Pod
-k6 runs as a pod, and calls the app's [`Service`](https://kubernetes.io/docs/concepts/services-networking/service/) by its cluster DNS name, like `podinfo.podinfo.svc.cluster.local`. The app needs no hostname, a private app needs no [Tailscale](/docs/networking/tailscale/) connection, and the load doesn't depend on your machine or its network.
+k6 runs as a pod, and calls the app's [`Service`](https://kubernetes.io/docs/concepts/services-networking/service/) by its cluster DNS name, like `podinfo.podinfo.svc.cluster.local`. The app needs no hostname. A private app needs no [Tailscale](/docs/networking/tailscale/) connection. And the load doesn't depend on your machine or its network.
 
-The k6 pod runs on the [`elastic` NodePool](/docs/compute/how-pods-are-scheduled/#elastic-nodepool), like podinfo. If no `elastic` node has room for the k6 pod, Karpenter launches one, and removes that node once the run ends.
-
-The trade-off is that k6's requests skip part of the path. A user's request goes through the gateway and its load balancer before it reaches the app, while k6's go straight to the `Service`. A run then shows how the app and its autoscaling behave, not the whole path. An SLO measured at the load balancer, like podinfo's, never sees the load (see [Measure at the Load Balancer](/docs/monitoring/paging/add-an-slo-and-page-alert/#measure-at-the-load-balancer)).
+The k6 pod runs on the [`elastic` NodePool](/docs/compute/how-pods-are-scheduled/#elastic-nodepool), like podinfo, so Karpenter launches a node for it when none has room.
 
 ### Why a Suspended CronJob
-A load test should run when you ask for it, not when it's deployed. A plain [`Job`](https://kubernetes.io/docs/concepts/workloads/controllers/job/) in git does the opposite: it runs once, as soon as ArgoCD syncs it, in every environment the app of apps repository deploys to. And to run it again, you delete the finished `Job` so ArgoCD recreates it.
+A load test should run when you ask for it, not when it's deployed. A plain [`Job`](https://kubernetes.io/docs/concepts/workloads/controllers/job/) in git does the opposite: it runs as soon as ArgoCD syncs it, in every cluster that syncs it. And once it completes, ArgoCD doesn't run it again.
 
-So k6 is declared as a [`CronJob`](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/) with `suspend: true`, in [`manifests/podinfo/k6-loadtest-cronjob.yaml`](../manifests/podinfo/k6-loadtest-cronjob.yaml). A suspended `CronJob` never starts anything on its own: its `schedule` is required, but ignored. It only serves as a template, which `kubectl create job --from` copies into a `Job` each time you want a run.
+So k6 is declared as a [`CronJob`](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/) with `suspend: true`, in [`manifests/podinfo/k6-loadtest-cronjob.yaml`](../manifests/podinfo/k6-loadtest-cronjob.yaml). A suspended `CronJob` never starts anything on its own: its `schedule` is required, but ignored. It only serves as a template, which `kubectl create job --from` copies into a `Job` each time you want a run (see [Load Test an Application](/docs/applications/load-testing/load-test-an-application/)).
 
 A failed run isn't retried. Its `backoffLimit` and `restartPolicy` keep a failed k6 pod failed, so the app never receives a second wave of load nobody asked for.
 
@@ -70,21 +72,18 @@ Unlike real users, all the load comes from one machine, so your machine and its 
 The script uses k6's [`constant-arrival-rate` executor](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/constant-arrival-rate/): it starts a fixed number of requests per second, whatever the response time, as long as it has virtual users free to send them. Real users behave the same way: they don't wait for each other's requests to finish. A slow app then sees requests pile up, as it would in production, unlike with the in-cluster script.
 
 ### k6's Timings Are Approximate
-The script reads each request's time to first byte, measured from your machine, so it includes the round trip to the ALB. The ALB's `TargetResponseTime`, which the SLOs read, starts only once the ALB forwards the request, so it leaves that round trip out. The script subtracts the round trip you pass as `RTT_MS`, and counts each request as fast or slow against the SLO's threshold.
+The script reads each request's time to first byte, measured from your machine, so it includes the round trip to the ALB. The ALB's `TargetResponseTime`, which the SLOs read, starts only once the ALB forwards the request, so it leaves that round trip out. The script subtracts the round trip you pass as `RTT_MS`, and counts each request as fast or slow against podinfo's latency threshold, 100ms, written into the script. It also counts the requests that return a 5xx, for the availability SLO.
 
 The round trip varies during a run, so those counts are approximate. The ALB's metrics, which the SLOs read, are the reference.
 
 ## What the Load Triggers
-Wherever k6 runs, the app's [HorizontalPodAutoscaler](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/) (HPA) and [Karpenter](https://karpenter.sh/) react to its load once it passes the HPA's target per pod. Below that, the app keeps its replicas. podinfo's HPA is created by [KEDA](https://keda.sh/), from a `ScaledObject`.
+Wherever k6 runs, the app's [HorizontalPodAutoscaler](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/) (HPA) and [Karpenter](https://karpenter.sh/) react to its load once it passes the HPA's target per pod. Below that, the HPA doesn't add pods. podinfo's HPA is created by [KEDA](https://keda.sh/), from a `ScaledObject`.
 
 podinfo's `ScaledObject`, in [`manifests/podinfo/podinfo-scaledobject.yaml`](../manifests/podinfo/podinfo-scaledobject.yaml), keeps the requests per second (RPS) of each podinfo pod at a target, between a minimum and a maximum number of replicas. Its `Deployment` sets no `replicas`, since the HPA owns that field (see [Why KEDA](/docs/compute/how-autoscaling-works/#why-keda)).
 
-For how the HPA and Karpenter chain for any app, and what limits them, see [How Autoscaling Works](/docs/compute/how-autoscaling-works/).
+One run against podinfo goes like this:
 
 ```mermaid
----
-title: One run against podinfo
----
 sequenceDiagram
     autonumber
     participant k6 as k6
@@ -100,6 +99,8 @@ sequenceDiagram
     karpenter->>podinfo: Removes the underused nodes
 ```
 
+For how the HPA and Karpenter chain for any app, and what limits them, see [How Autoscaling Works](/docs/compute/how-autoscaling-works/).
+
 podinfo's `ScaledObject` also shortens the HPA's scale-down wait, so the scale down shows within the run, instead of after the default window. It's a demo setting: a real app keeps the default (see [Scale Down and Disruption](/docs/compute/how-autoscaling-works/#scale-down-and-disruption)).
 
-But podinfo never scales down blind. Its query counts every request podinfo serves, probes and Prometheus scrapes included, so its series exists as long as Prometheus scrapes podinfo. An empty result then means a lost scrape, not an idle app, and the `fallback` holds the current replicas (see [When Something Fails](/docs/compute/how-autoscaling-works/#when-something-fails)). For the fields that set this, see [Add the Autoscaler](/docs/applications/load-testing/autoscale-an-application/#add-the-autoscaler).
+The `ScaledObject` also keeps the scale down safe: podinfo never scales down blind. Its query counts every request podinfo serves, probes and Prometheus scrapes included, so its series exists as long as Prometheus scrapes podinfo. An empty result then means a lost scrape, not an idle app, and the `fallback` keeps the current replicas, never fewer than its own `replicas` (see [When Something Fails](/docs/compute/how-autoscaling-works/#when-something-fails)). For the fields that set this, see [Add the Autoscaler](/docs/applications/load-testing/autoscale-an-application/#add-the-autoscaler).
