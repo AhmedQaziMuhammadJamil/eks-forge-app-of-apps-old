@@ -18,7 +18,7 @@ Write down two things before any test:
 - **The traffic pattern**: the expected peak in requests per second, and how fast traffic ramps up to it. If the app already serves real traffic, read its current peak from its dashboards in Grafana (see [Explore Your Metrics](/docs/monitoring/get-started/metrics/)).
 
 :::warning
-This load test calls your app's `Service` directly, so its requests skip the gateway and its ALB. If your SLOs are measured at the ALB, like podinfo's (see [Measure at the Load Balancer](/docs/monitoring/paging/add-an-slo-and-page-alert/#measure-at-the-load-balancer)), this test never moves them: it only finds one pod's capacity, against the SLOs' conditions. Check the SLOs themselves afterwards, with [Load Test Through the Load Balancer](/docs/applications/load-testing/autoscale-an-application/#load-test-through-the-load-balancer).
+This load test calls your app's `Service` directly, so its requests skip the gateway and its ALB. If your SLOs are measured at the ALB, like podinfo's (see [Measure at the Load Balancer](/docs/monitoring/paging/add-an-slo-and-page-alert/#measure-at-the-load-balancer)), their SLIs don't count this test's requests. The test still finds one pod's capacity, against the SLOs' conditions, but you check the SLOs themselves afterwards, with [Load Test Through the Load Balancer](/docs/applications/load-testing/autoscale-an-application/#load-test-through-the-load-balancer).
 :::
 
 ## Add the Load Test
