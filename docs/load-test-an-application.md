@@ -167,7 +167,7 @@ kubectl top pod -n <namespace>
 
 If the pods' CPU sits at their limit, the load is more than they can serve, and the recommendation stays capped below what the app needs. To see it in Grafana, open the **Kubernetes / Compute Resources / Pod** dashboard, as in [Open a Dashboard](/docs/monitoring/get-started/metrics/#open-a-dashboard), and pick a pod of your app: its **CPU Usage** panel draws the limit as a line, and its **CPU Throttling** panel rises when the pod hits it. Lower `rate` or run more pods, and start again.
 
-Then open the app in Goldilocks, as in [Read the Recommendation](/docs/compute/right-size-a-workload/#read-the-recommendation). The recommendation comes from the pods' usage over the past days, weighted toward the most recent, so it catches up with the new load slowly. Memory usually catches up sooner. CPU can take several hours, and until then its recommendation can stay at the idle value. Wait until the **Guaranteed QoS** CPU and memory match what `kubectl top pod` shows under the load.
+Then open the app in Goldilocks, as in [Read the Recommendation](/docs/compute/right-size-a-workload/#read-the-recommendation). The recommendation comes from the pods' usage over the past days, weighted toward the most recent, so it catches up with the new load slowly. Memory catches up within minutes, since VPA keeps one peak per day and today's counts the most. CPU can take several hours: VPA weighs every sample, and the load must outweigh the idle history before the recommendation moves off the idle value. Wait until the **Guaranteed QoS** CPU and memory reach what `kubectl top pod` shows under the load, plus about 15%.
 
 Once the recommendation is ready, stop k6 by deleting the `Job`:
 ```bash
