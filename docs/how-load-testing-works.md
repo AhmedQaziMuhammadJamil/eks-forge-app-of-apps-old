@@ -62,9 +62,9 @@ k6 also resolves the `Service` name. It runs in the app's namespace, which carri
 This is the load test to check an SLO measured at the load balancer, and its alerts, once the autoscaling is sized.
 
 ### Why k6 Runs From Your Machine
-k6 runs on your machine, with [`scripts/k6/alb-load-test.js`](../scripts/k6/alb-load-test.js), against the app's public URL. Its requests go through the ALB like a user's, so the SLIs measured there, and their alerts, react to the load. It needs no manifest, and no network policy of its own: the app already accepts the ALB's traffic (see [Allow Gateway Traffic](/docs/networking/expose-an-app/#allow-gateway-traffic)).
+k6 runs on your machine, with [`scripts/k6/alb-load-test.js`](../scripts/k6/alb-load-test.js), against the app's public URL. Its requests take the same path as a user's, through the ALB, so the SLIs the ALB measures and the alerts on them see the load. It needs no manifest, and no network policy of its own: the app already accepts the ALB's traffic (see [Allow Gateway Traffic](/docs/networking/expose-an-app/#allow-gateway-traffic)).
 
-The trade-offs are on your side. Only a public app can be reached this way, and your machine and its network cap the rate it can send.
+Unlike real users, all the load comes from one machine, so your machine and its network cap the rate k6 can send.
 
 ### A Fixed Rate of Requests
 The script uses k6's [`constant-arrival-rate` executor](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/constant-arrival-rate/): it starts a fixed number of requests per second, whatever the response time, as long as it has virtual users free to send them. Real users behave the same way: they don't wait for each other's requests to finish. A slow app then sees requests pile up, as it would in production, unlike with the in-cluster script.
