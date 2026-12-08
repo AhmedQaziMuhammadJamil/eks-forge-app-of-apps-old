@@ -21,7 +21,7 @@ Write down two things before any test:
 
 More pods only help if the app is stateless: any pod can serve any request, and a pod can be removed at any time.
 
-Then list what the app calls downstream (a database, a queue, another service). Adding pods doesn't scale them. Each new pod also opens its own connections, so a scale out can exhaust a database's connection limit. Note how many pods the slowest downstream dependency can serve: it caps the app's autoscaling.
+Then list what the app calls downstream (a database, a queue, another service). Adding pods doesn't scale them. Each new pod also opens its own connections, so a scale out can exhaust a database's connection limit. Note how many pods the slowest downstream dependency can support. That number caps how far the app can autoscale.
 
 ## Add the Load Test
 
@@ -65,13 +65,13 @@ data:
     }
 ```
 
-You run this ramp in [Find One Pod's Capacity](#find-one-pods-capacity). The next section swaps it for a steady load first, so keep a copy.
+You run this ramp in [Find One Pod's Capacity](#find-one-pods-capacity). The next section replaces it with a steady load, so keep a copy.
 
 For another load shape, see k6's [Executors](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/).
 
 ### Add the CronJob
 
-Copy [`manifests/podinfo/k6-loadtest-cronjob.yaml`](../manifests/podinfo/k6-loadtest-cronjob.yaml) next to your app's files, unchanged. It's suspended, so it never runs on its own, and it mounts the `k6-loadtest-script` `ConfigMap`:
+Copy [`manifests/podinfo/k6-loadtest-cronjob.yaml`](../manifests/podinfo/k6-loadtest-cronjob.yaml) next to your app's files, unchanged. The `CronJob` is suspended, so it never runs on its own. It mounts the `k6-loadtest-script` `ConfigMap`:
 ```yaml
 apiVersion: batch/v1
 kind: CronJob
@@ -103,7 +103,7 @@ spec:
 
 For its other fields, see Kubernetes' [CronJob](https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/) docs.
 
-It runs k6 on the `elastic` NodePool. To place it elsewhere, see [Schedule Pods](/docs/compute/schedule-pods/).
+The `CronJob` runs k6 on the `elastic` NodePool. To place it elsewhere, see [Schedule Pods](/docs/compute/schedule-pods/).
 
 ### Allow the Traffic
 
@@ -151,9 +151,9 @@ kubectl get cronjob k6-loadtest -n <namespace>
 
 ## Right-Size Under Load
 
-A pod's capacity depends on its CPU and memory: with a CPU limit, the CPU a pod gets caps the load it handles. So set its `requests` and `limits` first, from what it uses under realistic load. A recommendation read while the app is idle is too low, and so is a capacity measured on a pod sized from it.
+With a CPU limit, the CPU a pod gets caps the load it handles, so set its `requests` and `limits` first, from what it uses under realistic load. A recommendation read while the app is idle is too low, and a capacity measured on a pod sized from it is too low as well.
 
-In the `ConfigMap`, under `script.js`, replace `options` with a [`constant-arrival-rate`](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/constant-arrival-rate/) scenario, which sends a steady number of requests per second. Set `rate` so each pod gets its share of the peak from [Define the Target](#define-the-target): the peak divided by the pods your app runs in `prod` (`2` for a new app), times the pods your app runs in `dev`. Set `duration` longer than you expect to need, since you stop the run yourself:
+In the `ConfigMap`, under `script.js`, replace `options` with a [`constant-arrival-rate`](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/constant-arrival-rate/) scenario, which sends a steady number of requests per second. Set `rate` to the peak from [Define the Target](#define-the-target), divided by the pods your app runs in `prod` (`2` for a new app), times the pods it runs in `dev`. Each pod then gets the share it would get in `prod`. Set `duration` longer than you expect to need, since you stop the run yourself:
 ```js
 export const options = {
   scenarios: {
@@ -185,16 +185,16 @@ Follow k6's output:
 kubectl logs -f job/<job> -n <namespace>
 ```
 
-If k6 warns of insufficient VUs or reports `dropped_iterations`, it can't keep up the `rate`: raise `maxVUs`.
+If k6 warns of insufficient VUs or reports `dropped_iterations`, k6 can't sustain the `rate`: raise `maxVUs`.
 
 Leave the load running, and check what the pods use under it:
 ```bash
 kubectl top pod -n <namespace>
 ```
 
-If the pods' CPU sits at their limit, the load is more than they can serve, and the recommendation stays capped below what it needs. Lower `rate` or run more pods, and start again.
+If the pods' CPU sits at their limit, the load is more than they can serve, and the recommendation stays capped below what the app needs. Lower `rate` or run more pods, and start again.
 
-Then open the app in Goldilocks, as in [Read the Recommendation](/docs/compute/right-size-a-workload/#read-the-recommendation). The recommendation comes from the pods' usage over the past days, weighted toward the most recent, so it catches up with the new load slowly. Memory usually catches up sooner, but CPU can take several hours: until then, its recommendation can stay at the idle value without changing. It's ready once the **Guaranteed QoS** CPU and memory reach what `kubectl top pod` shows under the load.
+Then open the app in Goldilocks, as in [Read the Recommendation](/docs/compute/right-size-a-workload/#read-the-recommendation). The recommendation comes from the pods' usage over the past days, weighted toward the most recent, so it catches up with the new load slowly. Memory usually catches up sooner. CPU can take several hours, and until then its recommendation can stay at the idle value. Wait until the **Guaranteed QoS** CPU and memory match what `kubectl top pod` shows under the load.
 
 Once the recommendation is ready, stop k6 by deleting the `Job`:
 ```bash
@@ -225,7 +225,7 @@ kubectl annotate scaledobject <name> -n <namespace> autoscaling.keda.sh/paused-r
 </TabItem>
 </Tabs>
 
-In the script, restore the `ramping-vus` scenario of [`manifests/podinfo/k6-loadtest-script.yaml`](../manifests/podinfo/k6-loadtest-script.yaml). Its `stages` must ramp past what one pod handles, so the latency breaks before the end of the run. If the requests per second still grow at the highest `target`, raise it and run again. Push, sync, then create a new `Job` and follow its output, as in [Right-Size Under Load](#right-size-under-load):
+In the script, restore the `ramping-vus` scenario of [`manifests/podinfo/k6-loadtest-script.yaml`](../manifests/podinfo/k6-loadtest-script.yaml). Its `stages` must ramp past what one pod handles, so latency exceeds the SLO before the run ends. If the requests per second still grow at the highest `target`, raise it and run again. Push, sync, then create a new `Job` and follow its output, as in [Right-Size Under Load](#right-size-under-load):
 ```bash
 kubectl create job --from=cronjob/k6-loadtest <job> -n <namespace>
 kubectl logs -f job/<job> -n <namespace>
@@ -244,9 +244,13 @@ The pod's capacity is the highest requests per second before either the second q
 
 For example, one podinfo pod plateaus at about 430 requests per second, its CPU pinned at its `50m` limit, while its own histogram still shows 99% of requests in 100ms or less.
 
-That's why the plateau counts as much as the SLO query. The app's own histogram only times a request once its handler starts, so it misses the time requests wait in a saturated pod. k6 times each request from the client, wait included, so trust k6 where they disagree.
+So check the plateau as well as the SLO query. The app's own histogram only times a request once its handler starts, so it misses the time requests wait in a saturated pod. k6 times each request from the client, wait included, so when k6 and the histogram disagree, trust k6.
 
-k6's summary covers the whole ramp, past saturation included, so confirm the capacity with a steady run at it. Switch the script back to the `constant-arrival-rate` scenario from [Right-Size Under Load](#right-size-under-load), with `rate` set to the capacity, `maxVUs` raised until k6 reports no `dropped_iterations`, a `duration` of a few minutes, and a [threshold](https://grafana.com/docs/k6/latest/using-k6/thresholds/) on the SLO's latency, e.g. for 99% in 100ms or less:
+k6's summary covers the whole ramp, past saturation included, so confirm the capacity with a steady run at that rate. Switch the script back to the `constant-arrival-rate` scenario from [Right-Size Under Load](#right-size-under-load), and set:
+- `rate` to the capacity.
+- `maxVUs` high enough that k6 reports no `dropped_iterations`.
+- `duration` to a few minutes.
+- A [threshold](https://grafana.com/docs/k6/latest/using-k6/thresholds/) on the SLO's latency, e.g. for 99% in 100ms or less:
 ```js
 export const options = {
   thresholds: {
@@ -258,13 +262,13 @@ export const options = {
 };
 ```
 
-Push, sync, then create a new `Job` and follow its output, as above. If k6 reports the threshold as crossed, the capacity is too high: lower it and run again.
+Push, sync, then create a new `Job` and follow its output, as above. If k6 reports that the threshold failed, the capacity is too high: lower it and run again.
 
 Once you have the capacity, put the app back as it was: restore the `Deployment`'s `replicas`, revert the HPA change, or remove the annotation with `kubectl annotate scaledobject <name> -n <namespace> autoscaling.keda.sh/paused-replicas-`.
 
 ## Decide Whether to Autoscale
 
-If the expected peak stays under about 70% of the capacity times the pods the app runs in `prod`, it needs no autoscaler: open a pull request with the new requests and the load test, as in [Open a Pull Request](/docs/applications/add-edit-or-remove-an-app/#open-a-pull-request), and ship it with [Release an App Change](/docs/applications/release-an-app-change/). Otherwise, scale the app on its capacity by following [Autoscale an Application](/docs/applications/load-testing/autoscale-an-application/), which reuses this load test to check the scale out.
+If the expected peak stays under about 70% of one pod's capacity times the pods the app runs in `prod`, the app needs no autoscaler: open a pull request with the new requests and the load test, as in [Open a Pull Request](/docs/applications/add-edit-or-remove-an-app/#open-a-pull-request), and ship it with [Release an App Change](/docs/applications/release-an-app-change/). Otherwise, follow [Autoscale an Application](/docs/applications/load-testing/autoscale-an-application/), which sizes the autoscaler from this capacity and reuses this load test to check the scale out.
 
 ## Clean Up
 
