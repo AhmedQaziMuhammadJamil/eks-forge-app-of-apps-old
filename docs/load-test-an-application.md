@@ -17,12 +17,6 @@ Write down two things before any test:
 - **The SLO**: what users must get, e.g. 99% of requests in 100ms or less. If the app has SLOs already, use them (see [Add an SLO & Page Alert](/docs/monitoring/paging/add-an-slo-and-page-alert/)).
 - **The traffic pattern**: the expected peak in requests per second, and how fast traffic ramps up to it. If the app already serves real traffic, read its current peak from its dashboards in Grafana (see [Explore Your Metrics](/docs/monitoring/get-started/metrics/)).
 
-## Check What Scaling Can't Fix
-
-More pods only help if the app is stateless: any pod can serve any request, and a pod can be removed at any time.
-
-Then list what the app calls downstream (a database, a queue, another service). Adding pods doesn't scale them. Each new pod also opens its own connections, so a scale out can exhaust a database's connection limit. Note how many pods the slowest downstream dependency can support. That number caps how far the app can autoscale.
-
 ## Add the Load Test
 
 A load test is a k6 script, a suspended `CronJob` that runs it, and a network policy that lets k6 reach your app.

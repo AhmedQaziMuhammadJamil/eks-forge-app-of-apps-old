@@ -96,7 +96,7 @@ For another trigger, see KEDA's [Scalers](https://keda.sh/docs/latest/scalers/).
 </TabItem>
 </Tabs>
 
-Set `maxReplicas` (or `maxReplicaCount`) to the most pods the slowest downstream dependency can serve, as noted in [Check What Scaling Can't Fix](/docs/applications/load-testing/load-test-an-application/#check-what-scaling-cant-fix). For the other limits on a scale out, see [What Caps a Scale Out](/docs/compute/how-autoscaling-works/#what-caps-a-scale-out).
+Set `maxReplicas` (or `maxReplicaCount`) to the most pods the slowest downstream dependency can support: each new pod opens its own connections, so a scale out can exhaust a database's connection limit. For the other limits on a scale out, see [What Caps a Scale Out](/docs/compute/how-autoscaling-works/#what-caps-a-scale-out).
 
 Remove `replicas` from the `Deployment`, and from the per-environment values files if they set it. The HPA sets it, and ArgoCD would revert it to the manifest's value on every sync.
 
