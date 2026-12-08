@@ -23,11 +23,12 @@ A load test is a k6 script, a suspended `CronJob` that runs it, and a network po
 
 ### Write the k6 Script
 
-Add a `ConfigMap` named `k6-loadtest-script`, holding the script under its `script.js` key. In the script, set:
+Add a `ConfigMap` named `k6-loadtest-script`, holding the script under its `script.js` key. The script first sends a steady load, with a [`constant-arrival-rate`](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/constant-arrival-rate/) scenario: a fixed number of requests per second. In it, set:
 - The URL of your app's `Service`, as `http://<service>.<namespace>.svc.cluster.local:<port>/`, with the `Service` port.
-- The `stages`: each one ramps the number of virtual users to its `target`, over its `duration`.
+- `rate`: the peak from [Define the Target](#define-the-target), divided by the pods your app runs in `prod` (`2` for a new app), times the pods it runs in `dev`. Each pod then gets the share it would get in `prod`.
+- `duration`: longer than you expect to need, since you stop the run yourself.
 
-For example, [`manifests/podinfo/k6-loadtest-script.yaml`](../manifests/podinfo/k6-loadtest-script.yaml) ramps up to 50 virtual users, then back down:
+For example, for podinfo:
 ```yaml
 apiVersion: v1
 kind: ConfigMap
@@ -39,17 +40,13 @@ data:
 
     export const options = {
       scenarios: {
-        gaussian_load: {
-          executor: 'ramping-vus',
-          startVUs: 0,
-          stages: [
-            { duration: '45s', target: 2 },
-            ...
-            { duration: '45s', target: 50 },
-            ...
-            { duration: '45s', target: 2 },
-          ],
-          gracefulRampDown: '15s',
+        steady_load: {
+          executor: 'constant-arrival-rate',
+          rate: 100,        // requests per second
+          timeUnit: '1s',
+          duration: '24h',  // stopped by deleting the Job
+          preAllocatedVUs: 20,
+          maxVUs: 100,
         },
       },
     };
@@ -58,8 +55,6 @@ data:
       http.get('http://podinfo.podinfo.svc.cluster.local:9898/');
     }
 ```
-
-You run this ramp in [Find One Pod's Capacity](#find-one-pods-capacity). The next section replaces it with a steady load, so keep a copy.
 
 For another load shape, see k6's [Executors](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/).
 
@@ -147,23 +142,7 @@ kubectl get cronjob k6-loadtest -n <namespace>
 
 With a CPU limit, the CPU a pod gets caps the load it handles, so set its `requests` and `limits` first, from what it uses under realistic load. A recommendation read while the app is idle is too low, and a capacity measured on a pod sized from it is too low as well.
 
-In the `ConfigMap`, under `script.js`, replace `options` with a [`constant-arrival-rate`](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/constant-arrival-rate/) scenario, which sends a steady number of requests per second. Set `rate` to the peak from [Define the Target](#define-the-target), divided by the pods your app runs in `prod` (`2` for a new app), times the pods it runs in `dev`. Each pod then gets the share it would get in `prod`. Set `duration` longer than you expect to need, since you stop the run yourself:
-```js
-export const options = {
-  scenarios: {
-    steady_load: {
-      executor: 'constant-arrival-rate',
-      rate: 100,        // requests per second
-      timeUnit: '1s',
-      duration: '24h',  // stopped by deleting the Job
-      preAllocatedVUs: 20,
-      maxVUs: 100,
-    },
-  },
-};
-```
-
-Push and sync, as in [Test in Dev](/docs/applications/add-edit-or-remove-an-app/#test-in-dev). Then create a `Job` from the `CronJob`, replacing `<job>` with a name for this run (e.g. `k6-steady-1`):
+Start the steady load from [Write the k6 Script](#write-the-k6-script) by creating a `Job` from the `CronJob`. Replace `<job>` with a name for this run (e.g. `k6-steady-1`):
 ```bash
 kubectl create job --from=cronjob/k6-loadtest <job> -n <namespace>
 ```
@@ -219,7 +198,27 @@ kubectl annotate scaledobject <name> -n <namespace> autoscaling.keda.sh/paused-r
 </TabItem>
 </Tabs>
 
-In the script, restore the `ramping-vus` scenario of [`manifests/podinfo/k6-loadtest-script.yaml`](../manifests/podinfo/k6-loadtest-script.yaml). Its `stages` must ramp past what one pod handles, so latency exceeds the SLO before the run ends. If the requests per second still grow at the highest `target`, raise it and run again. Push, sync, then create a new `Job` and follow its output, as in [Right-Size Under Load](#right-size-under-load):
+In the script, replace `options` with a [`ramping-vus`](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/ramping-vus/) scenario. Each of its `stages` ramps the number of virtual users to its `target`, over its `duration`. For example, [`manifests/podinfo/k6-loadtest-script.yaml`](../manifests/podinfo/k6-loadtest-script.yaml) ramps up to 50 virtual users, then back down:
+```js
+export const options = {
+  scenarios: {
+    gaussian_load: {
+      executor: 'ramping-vus',
+      startVUs: 0,
+      stages: [
+        { duration: '45s', target: 2 },
+        ...
+        { duration: '45s', target: 50 },
+        ...
+        { duration: '45s', target: 2 },
+      ],
+      gracefulRampDown: '15s',
+    },
+  },
+};
+```
+
+The `stages` must ramp past what one pod handles, so latency exceeds the SLO before the run ends. If the requests per second still grow at the highest `target`, raise it and run again. Push, sync, then create a new `Job` and follow its output, as in [Right-Size Under Load](#right-size-under-load):
 ```bash
 kubectl create job --from=cronjob/k6-loadtest <job> -n <namespace>
 kubectl logs -f job/<job> -n <namespace>
@@ -240,7 +239,7 @@ For example, one podinfo pod plateaus at about 430 requests per second, its CPU 
 
 So check the plateau as well as the SLO query. The app's own histogram only times a request once its handler starts, so it misses the time requests wait in a saturated pod. k6 times each request from the client, wait included, so when k6 and the histogram disagree, trust k6.
 
-k6's summary covers the whole ramp, past saturation included, so confirm the capacity with a steady run at that rate. Switch the script back to the `constant-arrival-rate` scenario from [Right-Size Under Load](#right-size-under-load), and set:
+k6's summary covers the whole ramp, past saturation included, so confirm the capacity with a steady run at that rate. Switch the script back to the `constant-arrival-rate` scenario from [Write the k6 Script](#write-the-k6-script), and set:
 - `rate` to the capacity.
 - `maxVUs` high enough that k6 reports no `dropped_iterations`.
 - `duration` to a few minutes.
