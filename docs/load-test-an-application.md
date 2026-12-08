@@ -140,7 +140,7 @@ kubectl get cronjob k6-loadtest -n <namespace>
 
 ## Right-Size Under Load
 
-With a CPU limit, the CPU a pod gets caps the load it handles, so set its `requests` and `limits` first, from what it uses under realistic load. A recommendation read while the app is idle is too low, and a capacity measured on a pod sized from it is too low as well.
+With a CPU limit, the CPU a pod gets caps the load it handles, so set its `requests` and `limits` first, from what it uses under realistic load. Read while the app is idle, the recommendation undersizes the pod, and the capacity you then measure is too low.
 
 Start the steady load from [Write the k6 Script](#write-the-k6-script) by creating a `Job` from the `CronJob`. Replace `<job>` with a name for this run (e.g. `k6-steady-1`):
 ```bash
