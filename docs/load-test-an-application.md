@@ -5,7 +5,7 @@ import TabItem from '@theme/TabItem';
 
 # How to Load Test an Application
 
-This guide helps you find how many requests per second one pod of an app handles within its SLO: send it load with [k6](https://grafana.com/docs/k6/latest/) from inside the cluster, right-size the pod under that load, then ramp past what it handles. You need it when you add an app that must scale with its traffic, or before a release changes how it handles load. It assumes you've created a branch in your app of apps fork, as in [Point Dev at Your Branch](/docs/applications/add-edit-or-remove-an-app/#point-dev-at-your-branch), that your app runs in `dev` (if not, follow [Test in Dev](/docs/applications/add-edit-or-remove-an-app/#test-in-dev) first), and that Prometheus scrapes its request count and latency histogram (if not, follow [Monitor a New App](/docs/monitoring/monitor-a-new-app/)).
+This guide helps you find how many requests per second one pod of an HTTP app handles while meeting its SLOs: send it load with [k6](https://grafana.com/docs/k6/latest/) from inside the cluster, right-size the pod under that load, then ramp past what it handles. You need it when you add an app that must scale with its traffic, or before a release changes how it handles load. It assumes you've created a branch in your app of apps fork, as in [Point Dev at Your Branch](/docs/applications/add-edit-or-remove-an-app/#point-dev-at-your-branch), that your app runs in `dev` (if not, follow [Test in Dev](/docs/applications/add-edit-or-remove-an-app/#test-in-dev) first), and that Prometheus scrapes the app metrics its SLOs need, such as a request count and a latency histogram (if not, follow [Monitor a New App](/docs/monitoring/monitor-a-new-app/)).
 
 If you're new to load testing in EKS Forge, read [How Load Testing Works](/docs/applications/load-testing/how-load-testing-works/) first.
 
@@ -14,11 +14,11 @@ Every file below goes next to your app's files: in `manifests/<name>/` for plain
 ## Define the Target
 
 Write down two things before any test:
-- **The SLO**: what users must get, e.g. 99% of requests in 100ms or less. If the app has SLOs already, use them (see [Add an SLO & Page Alert](/docs/monitoring/paging/add-an-slo-and-page-alert/)).
+- **The SLOs**: what users must get, each as a share of requests that must meet a condition. Most HTTP apps have a latency SLO and an availability SLO. podinfo, the example on this page, has both: 99% of requests in 100ms or less, and 99% of requests without a 5xx status. If the app has SLOs already, use them (see [Add an SLO & Page Alert](/docs/monitoring/paging/add-an-slo-and-page-alert/)).
 - **The traffic pattern**: the expected peak in requests per second, and how fast traffic ramps up to it. If the app already serves real traffic, read its current peak from its dashboards in Grafana (see [Explore Your Metrics](/docs/monitoring/get-started/metrics/)).
 
 :::warning
-This load test calls your app's `Service` directly, so its requests skip the gateway and its ALB. If your SLO is measured at the ALB, like podinfo's (see [Measure at the Load Balancer](/docs/monitoring/paging/add-an-slo-and-page-alert/#measure-at-the-load-balancer)), this test never moves it: it only finds one pod's capacity, against the SLO's latency threshold. Check the SLO itself afterwards, with [Load Test Through the Load Balancer](/docs/applications/load-testing/autoscale-an-application/#load-test-through-the-load-balancer).
+This load test calls your app's `Service` directly, so its requests skip the gateway and its ALB. If your SLOs are measured at the ALB, like podinfo's (see [Measure at the Load Balancer](/docs/monitoring/paging/add-an-slo-and-page-alert/#measure-at-the-load-balancer)), this test never moves them: it only finds one pod's capacity, against the SLOs' conditions. Check the SLOs themselves afterwards, with [Load Test Through the Load Balancer](/docs/applications/load-testing/autoscale-an-application/#load-test-through-the-load-balancer).
 :::
 
 ## Add the Load Test
@@ -224,13 +224,13 @@ export const options = {
 };
 ```
 
-The `stages` must ramp past what one pod handles, so latency exceeds the SLO's threshold before the run ends. Push, sync, then create a new `Job` and follow its output, as in [Right-Size Under Load](#right-size-under-load):
+The `stages` must ramp past what one pod handles, so an SLO breaks before the run ends. Push, sync, then create a new `Job` and follow its output, as in [Right-Size Under Load](#right-size-under-load):
 ```bash
 kubectl create job --from=cronjob/k6-loadtest <job> -n <namespace>
 kubectl logs -f job/<job> -n <namespace>
 ```
 
-Then, in Prometheus, as in [Run a Query in Prometheus](/docs/monitoring/get-started/metrics/#run-a-query-in-prometheus), graph the pod's requests per second and the share of requests within the SLO's latency threshold. For example, for podinfo's threshold of 100ms:
+Then, in Prometheus, as in [Run a Query in Prometheus](/docs/monitoring/get-started/metrics/#run-a-query-in-prometheus), graph the pod's requests per second, and for each SLO, the share of requests that meets its condition, from your app's own metrics. For example, for podinfo's requests per second, then the share of its requests in 100ms or less:
 ```promql
 sum(rate(http_request_duration_seconds_count{namespace="podinfo", path!~"healthz|readyz|metrics"}[2m]))
 
@@ -239,9 +239,11 @@ sum(rate(http_request_duration_seconds_bucket{namespace="podinfo", path!~"health
 sum(rate(http_request_duration_seconds_count{namespace="podinfo", path!~"healthz|readyz|metrics"}[2m]))
 ```
 
+For an availability SLO, graph the share of requests without a 5xx status the same way, from your app's request counter.
+
 If the requests per second still grow at the highest `target`, one pod isn't saturated yet: raise the `target`s and run again.
 
-The pod's capacity is the highest requests per second before either the second query drops below the SLO's objective (e.g. `0.99`), or the requests per second stop growing while k6 keeps adding virtual users. Check both: the app's own histogram only times a request once its handler starts, so it misses the time requests wait in a saturated pod. For example, one podinfo pod plateaus at about 430 requests per second, its CPU pinned at its `50m` limit, while its histogram still shows 99% of requests in 100ms or less.
+The pod's capacity is the highest requests per second before either one of those shares drops below its SLO's objective (e.g. `0.99`), or the requests per second stop growing while k6 keeps adding virtual users. Check both: the app's own metrics only time a request once its handler starts, so they miss the time requests wait in a saturated pod. For example, one podinfo pod plateaus at about 430 requests per second, its CPU pinned at its `50m` limit, while its histogram still shows 99% of requests in 100ms or less.
 
 Once you've read the graphs, delete the `Job`:
 ```bash
@@ -252,11 +254,12 @@ k6's summary covers the whole ramp, past saturation included, so confirm the cap
 - `rate` to the capacity.
 - `maxVUs` high enough that k6 reports no `dropped_iterations`.
 - `duration` to a few minutes.
-- A [threshold](https://grafana.com/docs/k6/latest/using-k6/thresholds/) on the SLO's latency, e.g. for 99% in 100ms or less:
+- A [threshold](https://grafana.com/docs/k6/latest/using-k6/thresholds/) per SLO: on `http_req_duration` for a latency SLO, and on `http_req_failed` for an availability SLO. By default, k6 counts a request as failed unless its status is between 200 and 399, so a 4xx counts too. For example, for podinfo's two SLOs:
 ```js
 export const options = {
   thresholds: {
-    http_req_duration: ['p(99)<100'],
+    http_req_duration: ['p(99)<100'],  // 99% of requests in 100ms or less
+    http_req_failed: ['rate<0.01'],    // under 1% of requests fail
   },
   scenarios: {
     ...
@@ -264,7 +267,7 @@ export const options = {
 };
 ```
 
-Push, sync, then create a new `Job` and follow its output, as above. k6 times each request from the client, wait included, so its threshold is the check that counts. If k6 reports that the threshold failed, the capacity is too high: lower it and run again. Once the threshold passes, delete the `Job`.
+Push, sync, then create a new `Job` and follow its output, as above. k6 times each request from the client, wait included, so its thresholds are the check that counts. If k6 reports that a threshold failed, the capacity is too high: lower it and run again. Once every threshold passes, delete the `Job`.
 
 Once you have the capacity, put the app back as it was: restore the `Deployment`'s `replicas`, revert the HPA change, or remove the annotation with `kubectl annotate scaledobject <name> -n <namespace> autoscaling.keda.sh/paused-replicas-`.
 
