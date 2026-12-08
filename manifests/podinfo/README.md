@@ -2,7 +2,7 @@
 
 # `podinfo` Manifests Reference
 
-The [`podinfo` manifests](./) deploy [stefanprodan/podinfo](https://github.com/stefanprodan/podinfo), a sample app used to verify an end-to-end deploy, meant to be swapped for a real app in a fork. Exposes `/metrics`, scraped via the bundled `ServiceMonitor`. Also demos autoscaling on requests per second with a KEDA `ScaledObject`, see [How Load Testing Works](/docs/applications/load-testing/how-load-testing-works/).
+The [`podinfo` manifests](./) deploy [stefanprodan/podinfo](https://github.com/stefanprodan/podinfo), a sample app used to verify an end-to-end deploy, meant to be swapped for a real app in a fork. Exposes `/metrics`, scraped via the bundled `ServiceMonitor`. Also demos autoscaling on requests per second with a KEDA `ScaledObject`, see [How Load Testing Works](/docs/applications/load-testing/how-load-testing-works/) and [How Autoscaling Works](/docs/compute/how-autoscaling-works/).
 
 ## What's Inside
 
