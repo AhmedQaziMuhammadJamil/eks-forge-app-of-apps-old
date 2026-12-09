@@ -1,0 +1,40 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  # The upstream chart labels its pod with the release name, one release per Connector.
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  # The Connector only opens outbound connections, it receives no inbound traffic.
+  egress:
+    # Twingate controller and relays, and the resources the Connector proxies to: the
+    # private gateway's internal load balancer and the EKS API endpoint ENIs. None are
+    # Cilium-managed endpoints, so they resolve to "world".
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    # Twingate relays.
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "30000"
+              endPort: 31000
+              protocol: TCP
+    # Peer-to-peer connections with Twingate clients, once NAT traversal negotiates one.
+    # The client's port depends on its own NAT, so the full ephemeral range is allowed.
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: UDP
+            - port: "1024"
+              endPort: 65535
+              protocol: UDP

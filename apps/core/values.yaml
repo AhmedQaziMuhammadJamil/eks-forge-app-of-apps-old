@@ -322,36 +322,42 @@ applications:
       - charts/gateway-api/gateway/private-gateway-values.yaml
       - charts/gateway-api/httproute/argocd-httproute-values.yaml
 
-  # --- Tailscale ---
+  # --- Twingate ---
+  # One Connector per key of connector_keys in the catalog's pipelines/twingate.hcl, each
+  # with its own tokens.
   # Depends on:
   # - external-secrets-operator
-  - name: tailscale-secrets
+  - name: twingate-connector-a-secrets
     path: charts/external-secrets-operator/secret-sync
     destination:
-      namespace: tailscale
+      namespace: twingate
     syncWave: 5
     extraValueFiles:
-      - charts/external-secrets-operator/secret-sync/tailscale-secrets-values.yaml
-  # Depends on:
-  # - tailscale-secrets (needs the oauth secret before it can register with Tailscale)
-  # - network-policies-cluster-wide
-  # - See DaemonSets Priority above.
-  - name: tailscale-operator
-    path: charts/tailscale/operator
+      - charts/external-secrets-operator/secret-sync/twingate-connector-a-secrets-values.yaml
+  - name: twingate-connector-b-secrets
+    path: charts/external-secrets-operator/secret-sync
     destination:
-      namespace: tailscale
+      namespace: twingate
+    syncWave: 5
+    extraValueFiles:
+      - charts/external-secrets-operator/secret-sync/twingate-connector-b-secrets-values.yaml
+  # Depends on:
+  # - twingate-connector-<key>-secrets (needs its tokens before it can register with Twingate)
+  # - network-policies-cluster-wide
+  - name: twingate-connector-a
+    path: charts/twingate/connector
+    destination:
+      namespace: twingate
     syncWave: 6
-    # Chart bundles its own CRDs; avoids client-side apply's annotation size limit.
-    syncOptions:
-      - ServerSideApply=true
-  # Depends on:
-  # - tailscale-operator (controller and its CRDs)
-  # - network-policies-cluster-wide
-  - name: tailscale-connector
-    path: charts/tailscale/connector
+    extraValueFiles:
+      - charts/twingate/connector/connector-a-values.yaml
+  - name: twingate-connector-b
+    path: charts/twingate/connector
     destination:
-      namespace: tailscale
-    syncWave: 7
+      namespace: twingate
+    syncWave: 6
+    extraValueFiles:
+      - charts/twingate/connector/connector-b-values.yaml
 
   # --- Prometheus stack ---
   # Depends on:

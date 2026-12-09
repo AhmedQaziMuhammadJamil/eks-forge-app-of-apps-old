@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: twingate
+  labels:
+    # The Connector runs as non-root with every capability dropped and the runtime's default
+    # seccomp profile, which restricted allows.
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
+    # The EKS API endpoint the Connector proxies to resolves to the kube-apiserver entity.
+    network-policy.eks-forge.io/kube-apiserver-egress: "true"
+    # The Connector resolves the private names through CoreDNS, which forwards to the VPC resolver.
+    network-policy.eks-forge.io/kube-dns-egress: "true"

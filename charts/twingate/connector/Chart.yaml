@@ -1,0 +1,9 @@
+apiVersion: v2
+name: twingate-connector
+description: Twingate Connector giving Twingate clients access to the private VPC endpoints and the EKS API
+type: application
+version: 0.1.0
+dependencies:
+  - name: connector
+    version: 0.1.36
+    repository: https://twingate.github.io/helm-charts

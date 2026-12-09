@@ -1,0 +1,23 @@
+<!-- This doc is aggregated into the EKS Forge documentation site: https://eks-forge.readthedocs.io/latest/docs/reference/helm_charts/twingate/connector/. It is not meant to be read directly in this repository. -->
+
+# `twingate-connector` Helm Chart Reference
+
+The [`twingate-connector` chart](./) deploys a Twingate [Connector](https://www.twingate.com/docs/understanding-connectors) via the upstream [`connector`](https://github.com/Twingate/helm-charts/tree/master/stable/connector) chart. The Connector gives Twingate clients, developers and CI, access to the private endpoints and the EKS API from inside the VPC.
+
+Each cluster runs one release per Connector, `twingate-connector-a` and `twingate-connector-b`, for redundancy. Each reads its own tokens.
+
+## What's Inside
+
+- **[templates/network-policy.yaml](templates/network-policy.yaml)**: the Connector pod's `CiliumNetworkPolicy`. Outbound only: the Connector receives no inbound traffic
+- **[values.yaml](values.yaml)**: see [Values](#values)
+- **[connector-a-values.yaml](connector-a-values.yaml)**, **[connector-b-values.yaml](connector-b-values.yaml)**: the token `Secret` of each release
+- **[values.schema.json](values.schema.json)**: rejects an empty `network` or `existingSecret`, so a missing injection fails the render
+- **[placeholder-values.yaml](placeholder-values.yaml)**: used only by `scripts/validate-helm.sh`, so standalone `helm template` and kubeconform pass
+
+{{ template "chart.valuesSection" . }}
+
+## Upstream Dependencies
+
+- **[`app_of_apps`](https://github.com/ConsciousML/eks-forge-catalog/blob/main/units/eks/addons/argocd/app_of_apps/terragrunt.hcl)** (catalog): injects `connector.connector.network` via `appParams`
+- **[`units/eks/addons/twingate`](https://github.com/ConsciousML/eks-forge-catalog/tree/main/units/eks/addons/twingate)** (catalog): creates the Remote Network, the Connectors and their tokens, and the Resources they route to
+- **[`twingate-connector-a-secrets`](../../external-secrets-operator/secret-sync/twingate-connector-a-secrets-values.yaml)**, **[`twingate-connector-b-secrets`](../../external-secrets-operator/secret-sync/twingate-connector-b-secrets-values.yaml)**: sync each Connector's tokens into its `Secret`, synced before this chart

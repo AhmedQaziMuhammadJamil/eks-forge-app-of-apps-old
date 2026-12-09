@@ -1,0 +1,8 @@
+# Used only by scripts/validate-helm.sh so standalone `helm template` and
+# kubeconform pass. Real values are injected by the catalog
+# (eks-forge-catalog) via appParams, and by connector-<key>-values.yaml.
+# See units/eks/addons/argocd/app_of_apps in that repo.
+connector:
+  connector:
+    network: "placeholder-network"
+    existingSecret: "placeholder-tokens"

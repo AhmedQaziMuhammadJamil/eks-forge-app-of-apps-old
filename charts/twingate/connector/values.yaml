@@ -1,0 +1,55 @@
+connector:
+  image:
+    # -- Connector image tag, pinned instead of the upstream floating `1` tag.
+    # @section -- Connector
+    tag: "1.97.0"
+    pullPolicy: IfNotPresent
+  connector:
+    # -- Twingate network slug, the `<slug>` of `<slug>.twingate.com`. Injected by the catalog via `appParams`.
+    # @section -- Connector
+    network: ""
+    # -- `Secret` holding `TWINGATE_ACCESS_TOKEN` and `TWINGATE_REFRESH_TOKEN`, synced by the matching `twingate-connector-<key>-secrets` app. Set per instance in `connector-<key>-values.yaml`.
+    # @section -- Connector
+    existingSecret: ""
+  # -- Labels every Connector pod with `app.kubernetes.io/component: twingate-connector`, for the pod anti-affinity.
+  # @section -- Connector
+  # @default -- see values.yaml
+  additionalLabels:
+    app.kubernetes.io/component: twingate-connector
+  # -- Resource requests and limits.
+  # @section -- Connector
+  # @default -- see values.yaml
+  resources:
+    requests:
+      cpu: 50m
+      memory: 200Mi
+    limits:
+      memory: 200Mi
+  # -- Applies the runtime's default seccomp profile.
+  # @section -- Connector
+  # @default -- see values.yaml
+  podSecurityContext:
+    seccompProfile:
+      type: RuntimeDefault
+  # -- Pins the Connector to the `elastic` NodePool, with a matching `tolerations` entry.
+  # @section -- Connector
+  # @default -- see values.yaml
+  nodeSelector:
+    karpenter.sh/nodepool: elastic
+  tolerations:
+    - key: karpenter.sh/workload-class
+      operator: Equal
+      value: elastic
+      effect: NoSchedule
+  # -- Prefers a different node for each Connector, so one node failure leaves the other up.
+  # @section -- Connector
+  # @default -- see values.yaml
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/component: twingate-connector

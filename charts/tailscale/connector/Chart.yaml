@@ -1,5 +1,0 @@
-apiVersion: v2
-name: tailscale-connector
-description: Tailscale Connector advertising the VPC CIDR as a subnet route
-type: application
-version: 0.1.0
