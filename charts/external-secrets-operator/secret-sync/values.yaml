@@ -1,3 +1,6 @@
+# -- Renders nothing when `false`, for a secret whose source is off in this environment. Injected per instance by the catalog via `appParams` where it varies.
+# @section -- AWS Source
+enabled: true
 # -- `SecretStore` name. Injected per instance by the catalog via `appParams`.
 # @section -- AWS Source
 secretStoreName: ""
