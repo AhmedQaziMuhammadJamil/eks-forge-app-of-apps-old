@@ -34,6 +34,7 @@ Each entry under a root chart's `applications` accepts:
 | applications[].tool.helm.releaseName | string | unset | Pins the Helm release name. Several instances rely on this to match a Pod Identity association's expected `ServiceAccount` name or a catalog-side Terraform local. See the comments beside each entry in `apps/core/values.yaml` for specifics. |
 | applications[].syncOptions | list | `[]` | Extra entries appended to `syncPolicy.syncOptions`, alongside the default `CreateNamespace=false`. |
 | applications[].preventCascadeDelete | bool | `false` | When `true`, drops the cascade-delete finalizer and sets `automated.prune: false`, so this app can never delete a resource it manages. Only set for apps owning cluster-scoped resources like `Namespace`, where deleting the app must not delete everything inside them. |
+| applications[].allowEmpty | bool | `false` | When `true`, sets `automated.allowEmpty`, so auto-sync may prune every resource of the app. Without it, ArgoCD refuses with `auto-sync will wipe out all resources`. Only set for apps that render nothing when their feature is off, like `alertmanager-pagerduty-secrets`. |
 | applications[].finalizers | list | `[]` | Extra finalizers appended alongside the default `resources-finalizer.argocd.argoproj.io`. |
 | applications[].project | string | `"default"` | ArgoCD project. |
 | applications[].namespace | string | `"argocd"` | Namespace of the `Application` itself. |

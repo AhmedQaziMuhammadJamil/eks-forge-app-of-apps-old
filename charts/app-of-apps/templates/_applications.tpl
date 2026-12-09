@@ -80,6 +80,9 @@ spec:
       prune: true
       {{- end }}
       selfHeal: true
+      {{- if .allowEmpty }}
+      allowEmpty: true
+      {{- end }}
 ---
 {{ end -}}
 {{- end }}
