@@ -323,12 +323,11 @@ kube-prometheus-stack:
       # The Prometheus Operator mounts each key of this Secret as a file under
       # /etc/alertmanager/secrets/alertmanager-slack-bot/, which config.global.http_config below
       # points at.
-      # -- Mounts the Slack bot token and PagerDuty routing key `Secret`s. Each must match `targetSecretName` in `secret-sync/alertmanager-secrets-values.yaml` and `secret-sync/alertmanager-pagerduty-secrets-values.yaml`.
+      # -- Mounts the Slack bot token `Secret`, matching `targetSecretName` in `secret-sync/alertmanager-secrets-values.yaml`. The catalog adds `alertmanager-pagerduty` via `appParams` when `pagerduty.enabled` is `true`, matching `secret-sync/alertmanager-pagerduty-secrets-values.yaml`.
       # @section -- Alertmanager
       # @default -- see values.yaml
       secrets:
         - alertmanager-slack-bot
-        - alertmanager-pagerduty
 
     # Renders config through Helm's tpl before writing the alertmanager secret, so the
     # "{{ .Values.environment }}-" prefix on each receiver's channel below resolves.

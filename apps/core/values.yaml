@@ -390,7 +390,8 @@ applications:
   # Depends on:
   # - grafana-secrets (needs the admin secret before Grafana's first boot)
   # - alertmanager-secrets and alertmanager-pagerduty-secrets (Alertmanager mounts both via
-  #   alertmanagerSpec.secrets, so they must exist before the pod can start)
+  #   alertmanagerSpec.secrets, so they must exist before the pod can start. The PagerDuty one
+  #   only when paging is on, otherwise its app renders nothing and Alertmanager doesn't mount it)
   # - network-policies-cluster-wide
   - name: kube-prometheus-stack
     path: charts/monitoring/kube-prometheus-stack

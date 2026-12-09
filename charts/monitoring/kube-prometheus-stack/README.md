@@ -65,7 +65,7 @@ For per-environment overrides, read [Configure an App per Environment](/docs/app
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | kube-prometheus-stack.alertmanager.alertmanagerSpec.replicas | int | `3` | Alertmanager replicas, each with its own `gp3` PVC. Hard pod anti-affinity, spread across AZs, and a PDB keeping a majority up. |
-| kube-prometheus-stack.alertmanager.alertmanagerSpec.secrets | list | see values.yaml | Mounts the Slack bot token and PagerDuty routing key `Secret`s. Each must match `targetSecretName` in `secret-sync/alertmanager-secrets-values.yaml` and `secret-sync/alertmanager-pagerduty-secrets-values.yaml`. |
+| kube-prometheus-stack.alertmanager.alertmanagerSpec.secrets | list | see values.yaml | Mounts the Slack bot token `Secret`, matching `targetSecretName` in `secret-sync/alertmanager-secrets-values.yaml`. The catalog adds `alertmanager-pagerduty` via `appParams` when `pagerduty.enabled` is `true`, matching `secret-sync/alertmanager-pagerduty-secrets-values.yaml`. |
 | kube-prometheus-stack.alertmanager.config | object | see values.yaml | Slack routing tree, one `<environment>-<component>-<severity>` channel per route. Unmatched alerts go to `<environment>-unrouted`. |
 
 ### Grafana

@@ -4,6 +4,7 @@
   "type": "object",
   "required": ["secretStoreName", "awsRegion", "remoteKey"],
   "properties": {
+    "enabled": { "type": "boolean" },
     "secretStoreName": { "type": "string", "minLength": 1 },
     "awsRegion": { "type": "string", "minLength": 1 },
     "remoteKey": { "type": "string", "minLength": 1 }

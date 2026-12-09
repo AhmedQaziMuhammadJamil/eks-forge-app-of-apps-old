@@ -8,7 +8,7 @@ For the concepts behind SLO alerts, see [How SLO Alerting Works](/docs/monitorin
 
 ## Turn Paging On in Dev
 
-`dev` never pages by default. To test your page alert later, add [`PAGERDUTY_ENABLED`](/docs/reference/environment_variable/#pagerduty_enabled) to the `.env` file of your catalog fork:
+`dev` never pages by default. To test your page alert later, run the [PagerDuty Bootstrap](/docs/quickstart/bootstrap/pagerduty/) if you haven't yet, then add [`PAGERDUTY_ENABLED`](/docs/reference/environment_variable/#pagerduty_enabled) to the `.env` file of your catalog fork:
 ```bash
 export PAGERDUTY_ENABLED=true
 ```
