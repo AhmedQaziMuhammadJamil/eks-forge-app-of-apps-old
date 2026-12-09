@@ -379,6 +379,9 @@ applications:
     destination:
       namespace: monitoring
     syncWave: 5
+    # Renders nothing when paging is off. Lets auto-sync prune its resources when paging is
+    # turned off on a running cluster.
+    allowEmpty: true
     extraValueFiles:
       - charts/external-secrets-operator/secret-sync/alertmanager-pagerduty-secrets-values.yaml
   # Depends on:
