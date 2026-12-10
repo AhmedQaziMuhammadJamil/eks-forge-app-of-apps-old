@@ -139,9 +139,11 @@ loki:
   # here). Same across environments. Monitor query latency and S3 GET cost. Bump if needed.
   # https://grafana.com/docs/loki/latest/operations/caching/
   chunksCache:
-    # -- Chunks cache memory in MB, below the chart default of 8192.
+    # -- Chunks cache memory in MB, below the chart default of 8192. Keep it under the memory
+    # limit below, leaving room for memcached's own overhead, or the pod gets OOMKilled as the
+    # cache fills.
     # @section -- Caches
-    allocatedMemory: 1024
+    allocatedMemory: 48
     resources:
       requests:
         cpu: 11m
@@ -158,6 +160,11 @@ loki:
         effect: NoSchedule
 
   resultsCache:
+    # -- Results cache memory in MB, below the chart default of 1024. Keep it under the memory
+    # limit below, leaving room for memcached's own overhead, or the pod gets OOMKilled as the
+    # cache fills.
+    # @section -- Caches
+    allocatedMemory: 16
     resources:
       requests:
         cpu: 11m

@@ -54,7 +54,8 @@ For per-environment overrides, read [Configure an App per Environment](/docs/app
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| loki.chunksCache.allocatedMemory | int | `1024` | Chunks cache memory in MB, below the chart default of 8192. |
+| loki.chunksCache.allocatedMemory | int | `48` | Chunks cache memory in MB, below the chart default of 8192. Keep it under the memory limit below, leaving room for memcached's own overhead, or the pod gets OOMKilled as the cache fills. |
+| loki.resultsCache.allocatedMemory | int | `16` | Results cache memory in MB, below the chart default of 1024. Keep it under the memory limit below, leaving room for memcached's own overhead, or the pod gets OOMKilled as the cache fills. |
 
 ### Canary
 
