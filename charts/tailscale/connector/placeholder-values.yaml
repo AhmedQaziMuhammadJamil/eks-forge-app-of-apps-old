@@ -1,8 +1,0 @@
-# Used only by scripts/validate-helm.sh so standalone `helm template` and
-# kubeconform pass. Real values are injected by the catalog
-# (eks-forge-catalog) via appParams, from the EKS cluster name
-# and VPC CIDR. See units/eks/addons/argocd/app_of_apps in that repo.
-name: "placeholder-connector"
-hostnamePrefix: "placeholder-cluster"
-advertiseRoutes:
-  - "10.0.0.0/16"

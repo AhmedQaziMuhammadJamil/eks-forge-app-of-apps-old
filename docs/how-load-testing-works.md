@@ -37,7 +37,7 @@ flowchart LR
 ```
 
 ### Why k6 Runs as a Pod
-k6 runs as a pod, and calls the app's [`Service`](https://kubernetes.io/docs/concepts/services-networking/service/) by its cluster DNS name, like `podinfo.podinfo.svc.cluster.local`. The app needs no hostname. A private app needs no [Tailscale](/docs/networking/tailscale/) connection. And the load doesn't depend on your machine or its network.
+k6 runs as a pod, and calls the app's [`Service`](https://kubernetes.io/docs/concepts/services-networking/service/) by its cluster DNS name, like `podinfo.podinfo.svc.cluster.local`. The app needs no hostname. A private app needs no [Twingate](/docs/networking/twingate/) connection. And the load doesn't depend on your machine or its network.
 
 The k6 pod runs on the [`elastic` NodePool](/docs/compute/how-pods-are-scheduled/#elastic-nodepool), like podinfo, so Karpenter launches a node for it when none has room.
 

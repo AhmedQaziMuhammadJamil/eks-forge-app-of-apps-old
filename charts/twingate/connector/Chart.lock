@@ -1,0 +1,6 @@
+dependencies:
+- name: connector
+  repository: https://twingate.github.io/helm-charts
+  version: 0.1.36
+digest: sha256:84b56779cf19417bbb450945e281d93671c9b5c9896d64779cebe4c9a103c19d
+generated: "2026-12-09T23:10:06.5311+04:00"

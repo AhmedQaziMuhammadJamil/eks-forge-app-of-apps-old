@@ -160,7 +160,7 @@ kubectl logs -n monitoring -l app.kubernetes.io/name=sloth
 
 If your `PrometheusServiceLevel` isn't listed, its Application didn't sync it. Run `argocd app get <app>`, replacing `<app>` with your app's Application, and fix the error it shows.
 
-Then check that Prometheus loaded the alerts. Prometheus is only reachable over [Tailscale](/docs/networking/tailscale/). Connect by running `tailscale up`, then open `https://prometheus.private.dev.<base_domain>` in your browser, replacing `<base_domain>` with your base domain. In the top menu, click **Alerts**, and type the `name` of your `alerting` block in the search bar. You should see two rules, one with `severity: critical` and one with `severity: warning`, or only the `warning` one if you turned paging off. A new rule can take a minute to show up.
+Then check that Prometheus loaded the alerts. Prometheus is only reachable over [Twingate](/docs/networking/twingate/). Connect with the Twingate client, then open `https://prometheus.private.dev.<base_domain>` in your browser, replacing `<base_domain>` with your base domain. In the top menu, click **Alerts**, and type the `name` of your `alerting` block in the search bar. You should see two rules, one with `severity: critical` and one with `severity: warning`, or only the `warning` one if you turned paging off. A new rule can take a minute to show up.
 
 Check that your SLOs show in Grafana too. Open `https://grafana.private.dev.<base_domain>`, and log in as in [Log In to Grafana](/docs/monitoring/get-started/metrics/#log-in-to-grafana). In the left menu, click **Dashboards**, then open the **SLOs** folder:
 - **High level Sloth SLOs** should list your SLOs, under the `service` you set.

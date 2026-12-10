@@ -1,13 +1,4 @@
 misconfigurations:
-  - id: AVD-KSV-0056
-    paths:
-      - "charts/tailscale/operator/charts/tailscale-operator/templates/operator-rbac.yaml"
-    statement: >
-      Required for the Tailscale Kubernetes operator to reconcile Services,
-      Endpoints, EndpointSlices, NetworkPolicies, and Ingresses for
-      tailnet-exposed workloads. Vendored upstream chart; the permissions
-      are inherent to the operator's function and cannot be scoped down
-      without breaking it.
   - id: AVD-KSV-0041
     paths:
       - "charts/monitoring/kube-prometheus-stack/charts/kube-prometheus-stack/templates/prometheus-operator/clusterrole.yaml"
@@ -43,15 +34,6 @@ misconfigurations:
       breaking it.
   - id: AVD-KSV-0014
     paths:
-      - "charts/tailscale/operator/charts/tailscale-operator/templates/deployment.yaml"
-    statement: >
-      The operator's tsnet client writes its Tailscale state to
-      /root/.config at startup. Vendored upstream chart with no volume
-      mount exposed via values to relocate that write path, so the root
-      filesystem cannot be made read-only without breaking the
-      container on startup.
-  - id: AVD-KSV-0014
-    paths:
       - "charts/monitoring/kube-prometheus-stack/charts/kube-prometheus-stack/charts/grafana/templates/deployment.yaml"
     statement: >
       The grafana container defaults GF_PATHS_TEMP to /tmp, which isn't
@@ -69,7 +51,7 @@ misconfigurations:
       Required for the ESO controller to create and update the target
       Secrets ExternalSecret resources define. No ClusterSecretStore is
       used, but SecretStore/ExternalSecret pairs are already spread
-      across multiple namespaces (argocd, tailscale, monitoring) via
+      across multiple namespaces (argocd, twingate, monitoring) via
       the secret-sync chart, with more addons expected to follow the
       same pattern, so a single cluster-wide controller identity is
       needed rather than per-namespace RBAC. Vendored upstream chart;

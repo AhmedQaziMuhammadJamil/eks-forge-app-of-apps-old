@@ -20,14 +20,14 @@ In your chart's `values.yaml`, set the value to empty, with a comment saying the
 <Tabs groupId="chart-type">
 <TabItem value="own" label="Own chart">
 
-Set the value at the top level. For example, the Tailscale connector's name, hostname prefix, and advertised routes, in [`charts/tailscale/connector/values.yaml`](../charts/tailscale/connector/values.yaml):
+Set the value at the top level. For example, the `secret-sync` chart's `SecretStore` name, AWS region, and Secrets Manager secret name, in [`charts/external-secrets-operator/secret-sync/values.yaml`](../charts/external-secrets-operator/secret-sync/values.yaml):
 ```yaml
-# Injected per instance by the catalog (eks-forge-catalog) via appParams,
-# from the EKS cluster name and VPC CIDR. See units/eks/addons/argocd/app_of_apps in
-# that repo. No instance sets this itself.
-name: ""
-hostnamePrefix: ""
-advertiseRoutes: []
+# -- `SecretStore` name. Injected per instance by the catalog via `appParams`.
+secretStoreName: ""
+# -- AWS region of the Secrets Manager secret. Injected per instance by the catalog via `appParams`.
+awsRegion: ""
+# -- Secrets Manager secret name, the `secret_name` output of the catalog unit creating it. Injected per instance by the catalog via `appParams`.
+remoteKey: ""
 ```
 
 </TabItem>
@@ -54,17 +54,17 @@ In your chart's `values.schema.json` (create it if your chart has none), list th
 <Tabs groupId="chart-type">
 <TabItem value="own" label="Own chart">
 
-For example, [`charts/tailscale/connector/values.schema.json`](../charts/tailscale/connector/values.schema.json):
+For example, [`charts/external-secrets-operator/secret-sync/values.schema.json`](../charts/external-secrets-operator/secret-sync/values.schema.json):
 ```json
 {
   "$schema": "https://json-schema.org/draft-07/schema#",
   "title": "Values",
   "type": "object",
-  "required": ["name", "hostnamePrefix", "advertiseRoutes"],
+  "required": ["secretStoreName", "awsRegion", "remoteKey"],
   "properties": {
-    "name": { "type": "string", "minLength": 1 },
-    "hostnamePrefix": { "type": "string", "minLength": 1 },
-    "advertiseRoutes": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+    "secretStoreName": { "type": "string", "minLength": 1 },
+    "awsRegion": { "type": "string", "minLength": 1 },
+    "remoteKey": { "type": "string", "minLength": 1 }
   }
 }
 ```
@@ -104,16 +104,15 @@ Next to your chart's `values.yaml`, add a `placeholder-values.yaml` with a dummy
 <Tabs groupId="chart-type">
 <TabItem value="own" label="Own chart">
 
-For example, [`charts/tailscale/connector/placeholder-values.yaml`](../charts/tailscale/connector/placeholder-values.yaml):
+For example, [`charts/external-secrets-operator/secret-sync/placeholder-values.yaml`](../charts/external-secrets-operator/secret-sync/placeholder-values.yaml):
 ```yaml
 # Used only by scripts/validate-helm.sh so standalone `helm template` and
-# kubeconform pass. Real values are injected by the catalog
-# (eks-forge-catalog) via appParams, from the EKS cluster name
-# and VPC CIDR. See units/eks/addons/argocd/app_of_apps in that repo.
-name: "placeholder-connector"
-hostnamePrefix: "placeholder-cluster"
-advertiseRoutes:
-  - "10.0.0.0/16"
+# kubeconform pass. Real values come from each instance's *-secrets-values.yaml
+# via apps/core/values.yaml's extraValueFiles.
+secretStoreName: "placeholder"
+awsRegion: "placeholder"
+remoteKey: "placeholder"
+...
 ```
 
 </TabItem>
@@ -137,7 +136,7 @@ aws-load-balancer-controller:
 
 ### Allow the Key in the Apps Chart
 
-If your app has no `appParams` key yet, add one under `appParams` in [`apps/core/values.schema.json`](../apps/core/values.schema.json), which rejects any key it doesn't list (see [`appParams` Injection](/docs/applications/how-the-app-of-apps-works/#appparams-injection)). Name it after the app's `name` in [`apps/core/values.yaml`](../apps/core/values.yaml), not its `path`. For example, for the Tailscale connector and the AWS Load Balancer Controller:
+If your app has no `appParams` key yet, add one under `appParams` in [`apps/core/values.schema.json`](../apps/core/values.schema.json), which rejects any key it doesn't list (see [`appParams` Injection](/docs/applications/how-the-app-of-apps-works/#appparams-injection)). Name it after the app's `name` in [`apps/core/values.yaml`](../apps/core/values.yaml), not its `path`. For example, for the `grafana-secrets` instance of `secret-sync` and the AWS Load Balancer Controller:
 ```json
 "appParams": {
   "type": "object",
@@ -146,7 +145,7 @@ If your app has no `appParams` key yet, add one under `appParams` in [`apps/core
     ...
     "aws-lbc": { "type": "object" },
     ...
-    "tailscale-connector": { "type": "object" },
+    "grafana-secrets": { "type": "object" },
     ...
   }
 }
@@ -162,10 +161,10 @@ Add your placeholders under your app's key in [`apps/core/placeholder-values.yam
 ```yaml
 appParams:
   ...
-  tailscale-connector:
-    name: "placeholder-connector"
-    hostnamePrefix: "placeholder-cluster"
-    advertiseRoutes: ["10.0.0.0/16"]
+  grafana-secrets:
+    secretStoreName: "placeholder-store"
+    awsRegion: "us-east-1"
+    remoteKey: "placeholder-key"
 ```
 
 </TabItem>
@@ -205,10 +204,10 @@ Under `inputs.helm_values.appParams`, add your app's key, with the same nesting 
 ```hcl
 appParams = {
   ...
-  "tailscale-connector" = {
-    name            = "${dependency.eks_cluster.outputs.cluster_name}-connector"
-    hostnamePrefix  = dependency.eks_cluster.outputs.cluster_name
-    advertiseRoutes = [dependency.vpc.outputs.vpc_cidr_block]
+  "grafana-secrets" = {
+    secretStoreName = "${include.root.locals.environment}-aws-secrets-manager-grafana"
+    awsRegion       = include.root.locals.aws_region
+    remoteKey       = dependency.grafana_password.outputs.secret_name
   }
 }
 ```

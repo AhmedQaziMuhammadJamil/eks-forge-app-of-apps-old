@@ -15,7 +15,7 @@ If you've never opened Alertmanager, follow [Follow an Alert](/docs/monitoring/g
 
 ## Silence the Alert
 
-Alertmanager is only reachable over [Tailscale](/docs/networking/tailscale/). Connect by running `tailscale up`, then open `https://alertmanager.private.<environment>.<base_domain>` in your browser, replacing `<environment>` with your [environment](/docs/iac/#environments) (e.g. `dev`) and `<base_domain>` with your base domain. Each environment has its own Alertmanager, so a silence only applies to the one you open.
+Alertmanager is only reachable over [Twingate](/docs/networking/twingate/). Connect with the Twingate client, then open `https://alertmanager.private.<environment>.<base_domain>` in your browser, replacing `<environment>` with your [environment](/docs/iac/#environments) (e.g. `dev`) and `<base_domain>` with your base domain. Each environment has its own Alertmanager, so a silence only applies to the one you open.
 
 Find your alert in the list, and click its **Silence** button. A form opens, with one matcher per label of the alert.
 
@@ -134,7 +134,7 @@ Deploy your change to `dev` by following [Test in Dev](/docs/applications/add-ed
 
 ### Check the Rule Is Gone
 
-Prometheus is only reachable over Tailscale too. Open `https://prometheus.private.dev.<base_domain>` in your browser, replacing `<base_domain>` with your base domain. In the top menu, click **Alerts**, and type the name of your alert in the search bar. It should no longer be listed. A removed rule can take a minute to disappear.
+Prometheus is only reachable over Twingate too. Open `https://prometheus.private.dev.<base_domain>` in your browser, replacing `<base_domain>` with your base domain. In the top menu, click **Alerts**, and type the name of your alert in the search bar. It should no longer be listed. A removed rule can take a minute to disappear.
 
 If it's still listed, check the spelling of its name, which is case-sensitive, and that your key is nested under the dependency's `name`. For an SLO alert, check that `disable` sits under `pageAlert` or `ticketAlert`, not directly under `alerting`.
 

@@ -65,14 +65,22 @@ appParams:
     secretStoreName: "placeholder-store"
     awsRegion: "us-east-1"
     remoteKey: "placeholder-key"
-  tailscale-secrets:
-    secretStoreName: "placeholder-store"
+  twingate-connector-a-secrets:
+    secretStoreName: "placeholder-store-a"
     awsRegion: "us-east-1"
     remoteKey: "placeholder-key"
-  tailscale-connector:
-    name: "placeholder-connector"
-    hostnamePrefix: "placeholder-cluster"
-    advertiseRoutes: ["10.0.0.0/16"]
+  twingate-connector-b-secrets:
+    secretStoreName: "placeholder-store-b"
+    awsRegion: "us-east-1"
+    remoteKey: "placeholder-key"
+  twingate-connector-a:
+    connector:
+      connector:
+        network: "placeholder-network"
+  twingate-connector-b:
+    connector:
+      connector:
+        network: "placeholder-network"
   grafana-secrets:
     secretStoreName: "placeholder-store"
     awsRegion: "us-east-1"

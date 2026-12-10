@@ -19,7 +19,7 @@ echo podinfo-message > .app-of-apps-branch
 Deploy the `dev` environment by following the [Run the Terragrunt Stack](/docs/quickstart/deployment/#run-the-terragrunt-stack) and [Deploy Applications with ArgoCD](/docs/quickstart/deployment/#deploy-applications-with-argocd) steps of the dev deployment. This time, ArgoCD syncs the applications from your branch.
 
 ## Log In to ArgoCD
-Connect to Tailscale and open the ArgoCD UI in your browser, as in the [Log In to ArgoCD](/docs/quickstart/deployment/#log-in-to-argocd) step of the dev deployment.
+Connect to Twingate and open the ArgoCD UI in your browser, as in the [Log In to ArgoCD](/docs/quickstart/deployment/#log-in-to-argocd) step of the dev deployment.
 
 ## Explore the App of Apps
 The home page shows one tile per ArgoCD [Application](https://argo-cd.readthedocs.io/en/stable/core_concepts/). Type `app-of-apps-core` in the search bar to find its tile.

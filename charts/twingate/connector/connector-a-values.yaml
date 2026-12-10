@@ -1,0 +1,3 @@
+connector:
+  connector:
+    existingSecret: twingate-connector-a-tokens
